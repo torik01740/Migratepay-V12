@@ -9,7 +9,7 @@ export const App = ({ portal: propPortal = null, initialUser = null }) => {
         if (propPortal) return propPortal;
         if (typeof window !== 'undefined') {
             if (window.APP_CONFIG?.portal) return window.APP_CONFIG.portal;
-            if (window.location.pathname.startsWith('/admin')) return 'admin';
+            if (window.location.pathname.startsWith('/faitor')) return 'admin';
         }
         return 'user';
     };

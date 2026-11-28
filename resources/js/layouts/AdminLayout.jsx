@@ -80,7 +80,7 @@ export const AdminLayout = () => {
     const handleNavSelect = (navId) => {
         setActiveNav(navId);
         const slug = navId === 'Dashboard' ? '' : navId.toLowerCase();
-        const newPath = slug ? `/admin/${slug}` : '/admin';
+        const newPath = slug ? `/faitor/${slug}` : '/faitor';
         if (window.location.pathname !== newPath) {
             window.history.pushState({ navId }, '', newPath);
         }

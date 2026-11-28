@@ -54,7 +54,7 @@ Route::get('/calculator', fn () => redirect('/charge-calculator'));
 // Authentication Screen (Web)
 Route::get('/auth', function () {
     if (auth()->check()) {
-        return redirect(auth()->user()->role === 'admin' ? '/admin' : '/dashboard');
+        return redirect(auth()->user()->isStaff() ? '/faitor' : '/dashboard');
     }
     return view('auth');
 })->name('auth');
@@ -68,13 +68,13 @@ Route::get('/dashboard/{any?}', function () {
         return redirect('/auth');
     }
     $user = auth()->user();
-    if ($user->role === 'admin') {
-        return redirect('/admin');
+    if ($user->isStaff()) {
+        return redirect('/faitor');
     }
     return view('dashboard', ['authUser' => $user]);
 })->where('any', '.*')->name('dashboard');
 
-Route::get('/admin/{any?}', function () {
+Route::get('/faitor/{any?}', function () {
     if (!auth()->check() || !auth()->user()->isStaff()) {
         return redirect('/auth?role=admin');
     }

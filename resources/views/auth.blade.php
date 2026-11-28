@@ -741,17 +741,17 @@
                     <p>Log in to access your secure vault.</p>
                 </div>
 
-                <form id="login-form">
+                <form id="login-form" onsubmit="event.preventDefault(); doLogin(document.getElementById('login-btn'));">
                     <div class="form-group">
                         <label class="form-label">Email Address</label>
-                        <input type="email" class="form-control" placeholder="name@example.com" required>
+                        <input type="email" id="login-email" class="form-control" placeholder="name@example.com" autocomplete="email" oninput="this.classList.remove('error')" required>
                     </div>
                     <div class="form-group">
                         <label class="form-label">
                             Password
                             <a href="#" onclick="switchPanel('forgot-password-panel')" style="font-size:12px; color:var(--emerald-500);">Forgot Password?</a>
                         </label>
-                        <input type="password" id="login-password" class="form-control" placeholder="••••••••" required>
+                        <input type="password" id="login-password" class="form-control" placeholder="••••••••" autocomplete="current-password" oninput="this.classList.remove('error')" required>
                         <svg class="icon-right" onclick="togglePasswordVisibility(this, 'login-password')" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                     </div>
                     
@@ -909,7 +909,7 @@
                     <p>Basic details to get started securely.</p>
                 </div>
 
-                <form>
+                <form onsubmit="event.preventDefault(); goToStep2();">
                     <div class="form-group">
                         <label class="form-label">Full Name</label>
                         <input type="text" class="form-control" id="reg-name" placeholder="As per NID/Passport" oninput="validateInput(this, 'name')">
@@ -932,12 +932,12 @@
                         <label class="form-label">Mobile Number</label>
                         <div class="mobile-input-group">
                             <div class="mobile-prefix">+880</div>
-                            <input type="tel" class="form-control" id="reg-phone" placeholder="1XXXXXXXXX" maxlength="10" oninput="validateInput(this, 'phone')">
+                            <input type="tel" class="form-control" id="reg-phone" placeholder="1XXXXXXXXX" maxlength="11" oninput="validateInput(this, 'phone')">
                         </div>
                         <svg class="success-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
                     </div>
 
-                    <button type="button" class="btn btn-primary" onclick="goToStep2()" style="margin-top:8px;">Continue to KYC</button>
+                    <button type="submit" class="btn btn-primary" style="margin-top:8px;">Continue to KYC</button>
                 </form>
                 
                 <div class="auth-footer">
@@ -962,7 +962,7 @@
                     <p>Required for Bangladesh Bank KYC compliance.</p>
                 </div>
 
-                <form>
+                <form onsubmit="event.preventDefault(); goToStep3();">
                     <div class="form-group">
                         <label class="form-label">
                             Date of Birth 
@@ -1029,10 +1029,10 @@
                     <p>Create a strong password.</p>
                 </div>
 
-                <form>
+                <form onsubmit="event.preventDefault(); doRegister(document.getElementById('register-btn'));">
                     <div class="form-group">
                         <label class="form-label">Create Password</label>
-                        <input type="password" class="form-control" id="reg-pass" placeholder="Min 8 characters" oninput="checkStrength()">
+                        <input type="password" class="form-control" id="reg-pass" placeholder="Min 8 characters" autocomplete="new-password" oninput="checkStrength()">
                         <svg class="icon-right" onclick="togglePasswordVisibility(this, 'reg-pass')" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                         <div class="strength-meter">
                             <div class="strength-bar" id="str-1"></div>
@@ -1063,6 +1063,8 @@
                             I agree to Migratepay's <a href="/terms-and-conditions" target="_blank" style="color:var(--navy-900); font-weight:600;">Terms of Service</a> and <a href="/privacy-policy" target="_blank" style="color:var(--navy-900); font-weight:600;">Privacy Policy</a>.
                         </label>
                     </div>
+
+                    <div id="register-error-msg" style="display:none; background:#FFEBEE; color:#D32F2F; border:1px solid #FFCDD2; border-radius:8px; padding:10px 14px; font-size:13px; font-weight:600; margin-top:16px;"></div>
 
                     <div class="flex-row" style="margin-top: 24px;">
                         <button type="button" class="btn btn-outline" onclick="switchPanel('signup-2')" style="flex: 0.5;">Back</button>
@@ -1194,6 +1196,9 @@
             if (type === 'email') isValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(element.value);
             if (type === 'phone') {
                 element.value = element.value.replace(/[^0-9]/g, '');
+                if (element.value.length === 11 && element.value.startsWith('0')) {
+                    element.value = element.value.slice(1);
+                }
                 isValid = element.value.length === 10;
             }
             if (type === 'nid') {
@@ -1492,18 +1497,31 @@
             }
         }
 
+        function normalizeBdPhone(raw) {
+            let digits = (raw || '').replace(/[^0-9]/g, '');
+            if (digits.startsWith('880') && digits.length >= 13) {
+                digits = digits.slice(3);
+            }
+            if (digits.length === 11 && digits.startsWith('0')) {
+                digits = digits.slice(1);
+            }
+            return digits;
+        }
+
         // ─── Registration ─────────────────────────────────────────────────────────
         async function goToStep2() {
             const btn = document.querySelector('#signup-1 button.btn-primary');
             const name  = (document.getElementById('reg-name')?.value  || '').trim();
             const username = (document.getElementById('reg-username')?.value || '').trim().toLowerCase();
             const email = (document.getElementById('reg-email')?.value || '').trim().toLowerCase();
-            const phone = (document.getElementById('reg-phone')?.value || '').trim();
+            const phone = normalizeBdPhone(document.getElementById('reg-phone')?.value || '');
+            const phoneInput = document.getElementById('reg-phone');
+            if (phoneInput && phoneInput.value !== phone) phoneInput.value = phone;
 
             if (!name || name.length < 3)  { showToast('Please enter your full name (min 3 characters).'); return; }
             if (!username || username.length < 3) { showToast('Please enter a username (min 3 characters).'); return; }
             if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showToast('Please enter a valid email address.'); return; }
-            if (!phone || phone.length < 10) { showToast('Please enter a valid 10-digit phone number.'); return; }
+            if (!phone || phone.length !== 10) { showToast('Please enter a valid 10-digit mobile number (e.g. 1712345678).'); return; }
 
             const originalText = btn.innerText;
             btn.innerText = 'Checking...';
@@ -1512,8 +1530,9 @@
             try {
                 const res = await fetch(getBasePath() + '/api/check-availability', {
                     method: 'POST',
+                    credentials: 'same-origin',
                     headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': getCsrf(), 'Accept': 'application/json' },
-                    body: JSON.stringify({ email, username })
+                    body: JSON.stringify({ email, username, phone: '+880' + phone })
                 });
                 const data = await res.json();
                 
@@ -1543,75 +1562,124 @@
             if (!div) { showToast('Please select your Division.'); return; }
             if (!dist) { showToast('Please select your District.'); return; }
 
+            const regErr = document.getElementById('register-error-msg');
+            if (regErr) regErr.style.display = 'none';
             switchPanel('signup-3');
         }
 
         async function doRegister(btn) {
+            if (!btn || btn.classList.contains('loading')) return;
+
             const name  = (document.getElementById('reg-name')?.value  || '').trim();
             const username = (document.getElementById('reg-username')?.value || '').trim().toLowerCase();
             const email = (document.getElementById('reg-email')?.value || '').trim().toLowerCase();
-            const phone = (document.getElementById('reg-phone')?.value || '').trim();
-            const pass  = (document.getElementById('reg-pass')?.value  || '').trim();
-            const conf  = (document.getElementById('reg-confirm')?.value || '').trim();
+            const phone = normalizeBdPhone(document.getElementById('reg-phone')?.value || '');
+            const pass  = document.getElementById('reg-pass')?.value  || '';
+            const conf  = document.getElementById('reg-confirm')?.value || '';
             const dob   = document.getElementById('reg-dob')?.value  || null;
             const gender = document.getElementById('reg-gender')?.value || null;
 
             const div   = document.getElementById('reg-div')?.value  || null;
             const dist  = document.getElementById('reg-dist')?.value || null;
             const terms = document.getElementById('terms')?.checked;
+            const regErrEl = document.getElementById('register-error-msg');
+            const showRegisterError = (msg) => {
+                if (regErrEl) {
+                    regErrEl.style.display = 'block';
+                    regErrEl.textContent = msg;
+                }
+                showToast(msg);
+            };
+            if (regErrEl) regErrEl.style.display = 'none';
 
             // Client-side validation
-            if (!name || name.length < 3)  { showToast('Please enter your full name (min 3 characters).'); return; }
-            if (!username || username.length < 3) { showToast('Please enter a username (min 3 characters).'); return; }
-            if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showToast('Please enter a valid email address.'); return; }
-            if (!phone || phone.length < 10) { showToast('Please enter a valid 10-digit phone number.'); return; }
-            if (!pass  || pass.length < 8)  { showToast('Password must be at least 8 characters.'); return; }
-            if (pass !== conf)              { showToast('Passwords do not match.'); return; }
-            if (!terms)                     { showToast('You must agree to the Terms of Service.'); return; }
+            if (!name || name.length < 3)  { showRegisterError('Please enter your full name (min 3 characters).'); return; }
+            if (!username || username.length < 3) { showRegisterError('Please enter a username (min 3 characters).'); return; }
+            if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showRegisterError('Please enter a valid email address.'); return; }
+            if (!phone || phone.length !== 10) { showRegisterError('Please enter a valid 10-digit mobile number.'); return; }
+            if (!pass  || pass.length < 8)  { showRegisterError('Password must be at least 8 characters.'); return; }
+            if (pass !== conf)              { showRegisterError('Passwords do not match.'); return; }
+            if (!terms)                     { showRegisterError('You must agree to the Terms of Service.'); return; }
 
             btn.classList.add('loading');
 
-            const payload = { name, username, email, phone: '+880' + phone, password: pass };
+            const payload = {
+                name,
+                username,
+                email,
+                phone: '+880' + phone,
+                password: pass,
+                password_confirmation: conf,
+            };
             if (dob)  payload.date_of_birth = dob;
             if (gender) payload.gender      = gender;
             if (div)  payload.division      = div;
             if (dist) payload.district      = dist;
 
             try {
-                payload._token = getCsrf();
-                const res    = await fetch(getBasePath() + '/api/register', {
+                let csrfToken = getCsrf();
+                payload._token = csrfToken;
+                let res = await fetch(getBasePath() + '/api/register', {
                     method: 'POST',
                     credentials: 'same-origin',
-                    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': getCsrf(), 'Accept': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
                     body: JSON.stringify(payload)
                 });
-                const result = await res.json();
+
+                if (res.status === 419) {
+                    const tokenRes = await fetch(getBasePath() + '/api/csrf-token', { credentials: 'same-origin' });
+                    const tokenData = await tokenRes.json();
+                    if (tokenData && tokenData.csrf_token) {
+                        csrfToken = tokenData.csrf_token;
+                        payload._token = csrfToken;
+                        const metaTag = document.querySelector('meta[name="csrf-token"]');
+                        if (metaTag) metaTag.setAttribute('content', csrfToken);
+                        res = await fetch(getBasePath() + '/api/register', {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+                    }
+                }
+
+                let result = {};
+                try { result = await res.json(); } catch (parseErr) {}
                 btn.classList.remove('loading');
 
                 if (res.ok && result.success) {
-                    // ✅ Success — take user to login panel with a green message
                     switchPanel('login-panel');
-                    // Pre-fill the email for convenience
-                    const loginEmailInput = document.querySelector('#login-form input[type="email"]');
-                    if (loginEmailInput) loginEmailInput.value = email;
-                    showLoginError('✓ Account created! Log in with your new credentials.', true);
+                    const loginEmailInput = document.getElementById('login-email') || document.querySelector('#login-form input[type="email"]');
+                    const loginPassInput = document.getElementById('login-password');
+                    if (loginEmailInput) {
+                        loginEmailInput.value = email;
+                        loginEmailInput.classList.remove('error');
+                    }
+                    if (loginPassInput) {
+                        loginPassInput.value = '';
+                        loginPassInput.classList.remove('error');
+                        loginPassInput.focus();
+                    }
+                    showToast('Account created successfully! Please log in.', 'success');
+                    showLoginError('✓ Account created! Enter your password to log in.', true);
                 } else {
                     let errMsg = result.message || 'Registration failed. Please check your details.';
                     if (result.errors) {
                         const firstKey = Object.keys(result.errors)[0];
                         errMsg = result.errors[firstKey][0];
                     }
-                    showToast('Registration failed: ' + errMsg);
+                    showRegisterError('Registration failed: ' + errMsg);
                 }
             } catch (e) {
                 btn.classList.remove('loading');
-                showToast('Network error. Please check your connection and try again.');
+                showRegisterError('Network error. Please check your connection and try again.');
             }
         }
 
         // ─── Login ────────────────────────────────────────────────────────────────
         async function doLogin(btn) {
-            const emailInput = document.querySelector('#login-form input[type="email"]');
+            if (!btn || btn.classList.contains('loading')) return;
+            const emailInput = document.getElementById('login-email') || document.querySelector('#login-form input[type="email"]');
             const passInput  = document.getElementById('login-password');
             const email = (emailInput?.value || '').trim().toLowerCase();
             const pass  =  passInput?.value || '';
@@ -1801,6 +1869,9 @@
         // --- ADMIN UI ADAPTATION ---
         document.addEventListener('DOMContentLoaded', () => {
             const urlParams = new URLSearchParams(window.location.search);
+            if (urlParams.get('tab') === 'register' && urlParams.get('role') !== 'admin') {
+                switchPanel('signup-1');
+            }
             if (urlParams.get('role') === 'admin') {
                 const headerH1 = document.querySelector('.auth-header h1');
                 const headerP = document.querySelector('.auth-header p');

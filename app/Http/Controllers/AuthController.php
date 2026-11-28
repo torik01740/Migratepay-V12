@@ -106,7 +106,7 @@ class AuthController extends Controller
                 'message'  => 'Login successful',
                 'user'     => $user,
                 'role'     => $user->role,
-                'redirect' => $user->isStaff() ? '/admin' : '/dashboard',
+                'redirect' => $user->isStaff() ? '/faitor' : '/dashboard',
             ]);
         }
 
@@ -210,7 +210,7 @@ class AuthController extends Controller
             'message'  => 'Two-factor authentication verified successfully.',
             'user'     => $user,
             'role'     => $user->role,
-            'redirect' => $user->isStaff() ? '/admin' : '/dashboard',
+            'redirect' => $user->isStaff() ? '/faitor' : '/dashboard',
         ]);
     }
 
@@ -220,10 +220,20 @@ class AuthController extends Controller
     public function register(Request $request): JsonResponse
     {
         if ($request->has('email')) {
-            $request->merge(['email' => strtolower(trim($request->input('email')))]);
+            $request->merge(['email' => strtolower(trim((string)$request->input('email')))]);
         }
         if ($request->has('username')) {
-            $request->merge(['username' => strtolower(trim($request->input('username')))]);
+            $request->merge(['username' => strtolower(trim((string)$request->input('username')))]);
+        }
+        if ($request->has('name')) {
+            $request->merge(['name' => trim((string)$request->input('name'))]);
+        }
+        if ($request->filled('phone')) {
+            $phone = preg_replace('/\s+/', '', trim((string)$request->input('phone')));
+            if (str_starts_with($phone, '+8800')) {
+                $phone = '+880' . substr($phone, 5);
+            }
+            $request->merge(['phone' => $phone]);
         }
 
         $validatedData = $request->validate([
@@ -269,14 +279,22 @@ class AuthController extends Controller
      */
     public function checkAvailability(Request $request): JsonResponse
     {
-        $email = $request->has('email') ? strtolower(trim($request->input('email'))) : null;
-        $username = $request->has('username') ? strtolower(trim($request->input('username'))) : null;
+        $email = $request->has('email') ? strtolower(trim((string)$request->input('email'))) : null;
+        $username = $request->has('username') ? strtolower(trim((string)$request->input('username'))) : null;
+        $phone = $request->filled('phone') ? preg_replace('/\s+/', '', trim((string)$request->input('phone'))) : null;
+
+        if ($phone && str_starts_with($phone, '+8800')) {
+            $phone = '+880' . substr($phone, 5);
+        }
 
         if ($email && User::where('email', $email)->exists()) {
             return response()->json(['success' => false, 'message' => 'The email has already been taken.']);
         }
         if ($username && User::where('username', $username)->exists()) {
             return response()->json(['success' => false, 'message' => 'The username has already been taken.']);
+        }
+        if ($phone && User::where('phone', $phone)->exists()) {
+            return response()->json(['success' => false, 'message' => 'The mobile number has already been registered.']);
         }
 
         return response()->json(['success' => true]);

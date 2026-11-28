@@ -19,6 +19,7 @@
         window.AUTH_USER = @json($authUser ?? null);
         window.APP_CONFIG = {
             portal: 'admin',
+            adminBasePath: '/faitor',
             csrfToken: '{{ csrf_token() }}',
             baseUrl: '{{ url('/') }}'
         };
