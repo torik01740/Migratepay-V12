@@ -3,12 +3,14 @@
 use App\Http\Controllers\Admin\AiAdminController;
 use App\Http\Controllers\Admin\AnalyticsController;
 use App\Http\Controllers\Admin\BannerController;
+use App\Http\Controllers\Admin\ConnectAdminController;
 use App\Http\Controllers\Admin\KnowledgeBaseController;
 use App\Http\Controllers\Admin\SecurityPolicyController;
 use App\Http\Controllers\AiSupportController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CmsBlogController;
+use App\Http\Controllers\ConnectController;
 use App\Http\Controllers\CouponController;
 use App\Http\Controllers\DealController;
 use App\Http\Controllers\DepositController;
@@ -137,9 +139,19 @@ Route::middleware('auth')->group(function () {
     Route::get('/api/user/profile', [AuthController::class, 'me']);
     Route::put('/api/profile', [ProfileController::class, 'update']);
     Route::match(['post', 'put'], '/api/user/profile', [ProfileController::class, 'update']);
+    Route::get('/api/user/public-profile/{identifier?}', [PublicProfileController::class, 'dashboardPublicProfile']);
     Route::post('/api/change-password', [AuthController::class, 'updatePassword']);
     Route::post('/api/user/change-password', [AuthController::class, 'updatePassword']);
     Route::post('/api/user/request-verification', [AuthController::class, 'requestVerification']);
+
+    // Security settings endpoints (email change, phone change, security overview)
+    Route::get('/api/user/security/overview', [ProfileController::class, 'securityOverview']);
+    Route::post('/api/user/security/email-change', [ProfileController::class, 'emailChangeRequest']);
+    Route::post('/api/user/security/email-verify', [ProfileController::class, 'emailChangeVerify']);
+    Route::post('/api/user/security/email-cancel', [ProfileController::class, 'emailChangeCancel']);
+    Route::post('/api/user/security/phone-change', [ProfileController::class, 'phoneChangeRequest']);
+    Route::post('/api/user/security/phone-verify', [ProfileController::class, 'phoneChangeVerify']);
+    Route::post('/api/user/security/phone-cancel', [ProfileController::class, 'phoneChangeCancel']);
 
     // Two-Factor Authentication (MFA / TOTP)
     Route::get('/api/user/mfa/status', [MfaController::class, 'status']);
@@ -203,6 +215,7 @@ Route::middleware('auth')->group(function () {
     // Withdrawal Methods & Requests
     Route::get('/api/withdrawal-methods', [WithdrawalController::class, 'methodsIndex']);
     Route::post('/api/withdrawal-methods', [WithdrawalController::class, 'methodStore']);
+    Route::post('/api/withdrawal-methods/{id}/default', [WithdrawalController::class, 'methodSetDefault']);
     Route::delete('/api/withdrawal-methods/{id}', [WithdrawalController::class, 'methodDestroy']);
     Route::get('/api/withdrawals', [WithdrawalController::class, 'index']);
     Route::post('/api/withdrawals', [WithdrawalController::class, 'store']);
@@ -221,6 +234,20 @@ Route::middleware('auth')->group(function () {
     Route::get('/api/private/deals/{deal}/deliverables/{filename}', [FileAccessController::class, 'streamDealDeliverable'])->where('filename', '.*');
     Route::get('/api/private/kyc/{user}', [FileAccessController::class, 'streamKycDocument']);
     Route::get('/api/private/stream/{type}/{id}', [FileAccessController::class, 'streamById'])->name('private.files.stream');
+
+    // MigratePay Connect (Real-Time User-to-User & Deal Communication)
+    Route::prefix('api/connect')->group(function () {
+        Route::get('/conversations', [ConnectController::class, 'index']);
+        Route::post('/discover', [ConnectController::class, 'discover'])->middleware('throttle:20,1');
+        Route::post('/conversations', [ConnectController::class, 'store']);
+        Route::get('/conversations/{conversation}', [ConnectController::class, 'show']);
+        Route::post('/conversations/{conversation}/messages', [ConnectController::class, 'sendMessage'])->middleware('throttle:60,1');
+        Route::post('/conversations/{conversation}/read', [ConnectController::class, 'markRead']);
+        Route::post('/conversations/{conversation}/delivered', [ConnectController::class, 'markDelivered']);
+        Route::post('/conversations/{conversation}/typing', [ConnectController::class, 'typing'])->middleware('throttle:90,1');
+        Route::post('/presence/ping', [ConnectController::class, 'pingPresence']);
+        Route::get('/attachments/{attachment}', [ConnectController::class, 'streamAttachment']);
+    });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -303,6 +330,18 @@ Route::middleware(['auth', 'admin'])->group(function () {
         // Security Governance & Policies
         Route::get('/security/policies', [SecurityPolicyController::class, 'getPolicies']);
         Route::post('/security/policies', [SecurityPolicyController::class, 'updatePolicies']);
+
+        // Connect Communication Oversight & Audit Logs
+        Route::prefix('connect')->group(function () {
+            Route::get('/conversations', [ConnectAdminController::class, 'index']);
+            Route::get('/users/{user}/conversations', [ConnectAdminController::class, 'userConversations']);
+            Route::get('/conversations/{conversation}', [ConnectAdminController::class, 'show']);
+            Route::post('/conversations/{conversation}/lock', [ConnectAdminController::class, 'lock']);
+            Route::post('/conversations/{conversation}/unlock', [ConnectAdminController::class, 'unlock']);
+            Route::post('/conversations/{conversation}/notice', [ConnectAdminController::class, 'postNotice']);
+            Route::get('/attachments/{attachment}', [ConnectAdminController::class, 'streamAttachment']);
+            Route::get('/audit-logs', [ConnectAdminController::class, 'auditLogs']);
+        });
     });
 
     // Categories Admin Management

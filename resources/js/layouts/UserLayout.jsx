@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Box } from '@chakra-ui/react';
 import { DashboardLayout } from './DashboardLayout';
 
-// Phase 7 User Dashboard Modules
+// User Dashboard Modules
 import { DashboardHome } from '../pages/dashboard/user/DashboardHome';
 import { ProjectManagementModule } from '../pages/dashboard/user/ProjectManagementModule';
 import { CreateDealModule } from '../pages/dashboard/user/CreateDealModule';
@@ -13,6 +12,7 @@ import { MessagesModule } from '../pages/dashboard/user/MessagesModule';
 import { ProfileModule } from '../pages/dashboard/user/ProfileModule';
 import { SupportModule } from '../pages/dashboard/user/SupportModule';
 import { SecurityModule } from '../pages/dashboard/user/SecurityModule';
+import { WithdrawalMethodsModule } from '../pages/dashboard/user/WithdrawalMethodsModule';
 
 const ROUTE_TO_NAV = {
     dashboard: 'Dashboard',
@@ -26,10 +26,17 @@ const ROUTE_TO_NAV = {
     activity: 'Activity',
     ledger: 'Activity',
     messages: 'Messages',
+    connect: 'Messages',
     profile: 'Profile',
+    'profile/overview': 'Profile',
+    'profile/public': 'ProfilePublic',
+    'profile/edit': 'ProfileEdit',
+    'profile/security': 'ProfileSecurity',
+    'profile/withdrawal-methods': 'WithdrawalMethods',
+    'withdrawal-methods': 'WithdrawalMethods',
     kyc: 'Profile',
     support: 'Support',
-    security: 'Security',
+    security: 'ProfileSecurity',
 };
 
 const NAV_TO_SLUG = {
@@ -39,20 +46,38 @@ const NAV_TO_SLUG = {
     Deposit: 'deposit',
     Withdraw: 'withdraw',
     Activity: 'activity',
-    Messages: 'messages',
+    Messages: 'connect',
     Profile: 'profile',
+    ProfilePublic: 'profile/public',
+    ProfileEdit: 'profile/edit',
+    ProfileSecurity: 'profile/security',
+    WithdrawalMethods: 'profile/withdrawal-methods',
     Support: 'support',
     Security: 'security',
 };
 
+function resolveNavFromPath(pathname) {
+    const clean = (pathname || '').replace(/^\/+|\/+$/g, '').toLowerCase();
+    const parts = clean.split('/');
+    // parts[0] is 'dashboard'
+    if (parts[0] !== 'dashboard' || parts.length === 1) {
+        return 'Dashboard';
+    }
+    const twoPart = parts.slice(1, 3).join('/');
+    if (ROUTE_TO_NAV[twoPart]) {
+        return ROUTE_TO_NAV[twoPart];
+    }
+    const single = parts[1];
+    if (ROUTE_TO_NAV[single]) {
+        return ROUTE_TO_NAV[single];
+    }
+    return 'Dashboard';
+}
+
 export const UserLayout = () => {
     const [activeNav, setActiveNav] = useState(() => {
         if (typeof window !== 'undefined') {
-            const pathParts = window.location.pathname.split('/');
-            const sub = pathParts[2];
-            if (sub && ROUTE_TO_NAV[sub.toLowerCase()]) {
-                return ROUTE_TO_NAV[sub.toLowerCase()];
-            }
+            return resolveNavFromPath(window.location.pathname);
         }
         return 'Dashboard';
     });
@@ -72,13 +97,7 @@ export const UserLayout = () => {
             if (e.state && e.state.navId) {
                 setActiveNav(e.state.navId);
             } else {
-                const pathParts = window.location.pathname.split('/');
-                const sub = pathParts[2];
-                if (sub && ROUTE_TO_NAV[sub.toLowerCase()]) {
-                    setActiveNav(ROUTE_TO_NAV[sub.toLowerCase()]);
-                } else {
-                    setActiveNav('Dashboard');
-                }
+                setActiveNav(resolveNavFromPath(window.location.pathname));
             }
         };
 
@@ -113,13 +132,20 @@ export const UserLayout = () => {
             case 'Profile':
             case 'Profile Settings':
             case 'KYC':
-                return <ProfileModule onNavigate={handleNavSelect} />;
+                return <ProfileModule initialView="overview" onNavigate={handleNavSelect} />;
+            case 'ProfilePublic':
+                return <ProfileModule initialView="public" onNavigate={handleNavSelect} />;
+            case 'ProfileEdit':
+                return <ProfileModule initialView="edit" onNavigate={handleNavSelect} />;
             case 'Support':
             case 'Support Tickets':
                 return <SupportModule onNavigate={handleNavSelect} />;
             case 'Security':
+            case 'ProfileSecurity':
             case 'Ironclad Security':
                 return <SecurityModule onNavigate={handleNavSelect} />;
+            case 'WithdrawalMethods':
+                return <WithdrawalMethodsModule onNavigate={handleNavSelect} />;
             default:
                 return <DashboardHome onNavigate={handleNavSelect} />;
         }

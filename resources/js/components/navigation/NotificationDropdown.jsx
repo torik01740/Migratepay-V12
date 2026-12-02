@@ -130,8 +130,16 @@ export const NotificationDropdown = ({ isOpen, onClose, onNavigate }) => {
                                 _hover={{ bg: 'gray.50' }}
                                 cursor="pointer"
                                 onClick={() => {
-                                    if (n.data?.deal_id) {
-                                        onNavigate?.('Projects');
+                                    if (!n.is_read) {
+                                        userProfileApi.markNotificationRead(n.id).catch(() => {});
+                                    }
+                                    if (n.type === 'connect_message' && n.reference_id) {
+                                        if (typeof window !== 'undefined') {
+                                            window.history.pushState({ navId: 'Messages' }, '', `/dashboard/connect?conversation=${n.reference_id}`);
+                                        }
+                                        onNavigate?.('Messages');
+                                    } else if (n.data?.deal_id || n.reference_type?.endsWith('Deal')) {
+                                        onNavigate?.('Deals');
                                     }
                                     onClose();
                                 }}

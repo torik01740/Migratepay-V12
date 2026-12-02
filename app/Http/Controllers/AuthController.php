@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Notification;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\AuditLogService;
@@ -312,8 +313,9 @@ class AuthController extends Controller
         $user = User::find(Auth::id());
 
         return response()->json([
-            'success' => true,
-            'user'    => $user,
+            'success'    => true,
+            'user'       => $user,
+            'completion' => $user?->getProfileCompletion(),
         ]);
     }
 
@@ -331,18 +333,33 @@ class AuthController extends Controller
             return response()->json(['success' => false, 'message' => 'Your account is already verified.'], 400);
         }
 
-        $request->validate([
+        if ($user->verification_status === 'PENDING') {
+            return response()->json(['success' => false, 'message' => 'A profile verification request is already pending review.'], 422);
+        }
+
+        $validated = $request->validate([
+            'name'          => 'nullable|string|max:255',
+            'date_of_birth' => 'nullable|date|before:today',
             'id_type'       => 'nullable|string|max:50',
             'nid_number'    => 'nullable|string|max:100',
             'document_file' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:10240',
             'note'          => 'nullable|string|max:1000',
         ]);
 
-        if ($request->has('id_type')) {
-            $user->id_type = $request->id_type;
+        if (!empty($validated['name'])) {
+            $user->name = trim($validated['name']);
         }
-        if ($request->has('nid_number')) {
-            $user->nid_number = $request->nid_number;
+        if (!empty($validated['date_of_birth'])) {
+            $user->date_of_birth = $validated['date_of_birth'];
+        }
+        if ($request->filled('id_type')) {
+            $user->id_type = $request->input('id_type');
+        }
+        if ($request->filled('nid_number')) {
+            $user->nid_number = trim((string) $request->input('nid_number'));
+        }
+        if ($request->exists('note')) {
+            $user->verification_note = trim((string) ($request->input('note') ?? '')) ?: null;
         }
 
         if ($request->hasFile('document_file')) {
@@ -350,15 +367,84 @@ class AuthController extends Controller
             $user->kyc_document_path = $docPath;
         }
 
+        // Validate mandatory information is present (either submitted now or retained from previous attempt)
+        $missing = [];
+        if (empty(trim((string) $user->name))) {
+            $missing[] = 'Full Legal Name';
+        }
+        if (empty($user->date_of_birth)) {
+            $missing[] = 'Date of Birth';
+        }
+        if (empty(trim((string) $user->nid_number))) {
+            $missing[] = 'Government ID / NID Number';
+        }
+        if (empty(trim((string) $user->kyc_document_path))) {
+            $missing[] = 'Verification Document Upload';
+        }
+
+        if (!empty($missing)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Please complete mandatory verification requirements before submitting: ' . implode(', ', $missing) . '.',
+                'missing' => $missing,
+            ], 422);
+        }
+
+        $isResubmission = $user->verification_status === 'REJECTED';
+        $previousStatus = $user->verification_status;
+
+        $history = is_array($user->verification_history) ? $user->verification_history : [];
+        $history[] = [
+            'action'      => $isResubmission ? 'resubmitted' : 'submitted',
+            'from_status' => $previousStatus,
+            'status'      => 'PENDING',
+            'actor_id'    => $user->id,
+            'actor_name'  => $user->name,
+            'note'        => $user->verification_note,
+            'timestamp'   => now()->toIso8601String(),
+        ];
+
         $user->verification_status = 'PENDING';
         $user->verification_updated_at = now();
         $user->rejection_reason = null;
+        $user->verification_history = $history;
         $user->save();
 
+        Notification::create([
+            'user_id' => $user->id,
+            'type'    => $isResubmission ? 'verification_resubmitted' : 'verification_submitted',
+            'title'   => $isResubmission ? 'Verification Request Resubmitted' : 'Verification Request Submitted',
+            'message' => $isResubmission
+                ? 'Your profile verification request has been resubmitted and is now pending administrator review.'
+                : 'Your profile verification request has been submitted and is now pending administrator review.',
+        ]);
+
+        // Notify active admin & co-admin staff
+        $staffAdmins = User::whereIn('role', ['admin', 'co-admin'])->get(['id']);
+        foreach ($staffAdmins as $adminUser) {
+            Notification::create([
+                'user_id' => $adminUser->id,
+                'type'    => 'admin_kyc_request',
+                'title'   => $isResubmission ? 'Profile Verification Resubmitted' : 'New Profile Verification Request',
+                'message' => "{$user->name} ({$user->email}) " . ($isResubmission ? 'resubmitted' : 'submitted') . ' profile verification for review.',
+            ]);
+        }
+
+        AuditLogService::log(
+            $isResubmission ? 'user.verification_resubmitted' : 'user.verification_requested',
+            "User {$user->id} ({$user->email}) " . ($isResubmission ? 'resubmitted' : 'submitted') . ' KYC verification',
+            ['user_id' => $user->id, 'previous_status' => $previousStatus]
+        );
+
+        $freshUser = $user->fresh();
+
         return response()->json([
-            'success' => true,
-            'message' => 'Verification request submitted successfully and is pending review.',
-            'user'    => $user,
+            'success'    => true,
+            'message'    => $isResubmission
+                ? 'Verification request resubmitted successfully and is pending review.'
+                : 'Verification request submitted successfully and is pending review.',
+            'user'       => $freshUser,
+            'completion' => $freshUser->getProfileCompletion(),
         ]);
     }
 

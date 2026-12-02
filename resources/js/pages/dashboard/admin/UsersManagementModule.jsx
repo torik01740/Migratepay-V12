@@ -20,15 +20,17 @@ import { PageHeader } from '../../../components/common/PageHeader';
 import { DashboardCard } from '../../../components/common/DashboardCard';
 import { EmptyState } from '../../../components/common/EmptyState';
 import { toaster } from '../../../components/feedback/toaster';
+import { AdminConnectModal } from '../../../components/connect/AdminConnectModal';
 import {
     UsersIcon,
     CheckCircleIcon,
     AlertCircleIcon,
     CloseIcon,
+    ChatIcon,
 } from '../../../components/common/Icons';
 
 export const UsersManagementModule = () => {
-    const { currency } = useAuth();
+    const { user: currentAdmin, currency } = useAuth();
     const [users, setUsers] = useState([]);
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState('');
@@ -38,6 +40,11 @@ export const UsersManagementModule = () => {
     const [verifyingUser, setVerifyingUser] = useState(null);
     const [rejectionReason, setRejectionReason] = useState('');
     const [actionLoading, setActionLoading] = useState(false);
+    const [connectInspectUser, setConnectInspectUser] = useState(null);
+
+    const canInspectCommunications = ['admin', 'co-admin', 'co_admin', 'support', 'support-team'].includes(
+        String(currentAdmin?.role || '').toLowerCase().replace(/\s+/g, '-')
+    );
 
     const fetchUsers = async () => {
         setLoading(true);
@@ -93,12 +100,20 @@ export const UsersManagementModule = () => {
 
     const handleVerificationDecision = async (status) => {
         if (!verifyingUser) return;
+        if (status === 'REJECTED' && !rejectionReason.trim()) {
+            toaster.create({
+                title: 'Rejection Reason Required',
+                description: 'Please enter a clear explanation before rejecting this verification submission.',
+                type: 'warning',
+            });
+            return;
+        }
         setActionLoading(true);
         try {
             const data = await adminApi.updateUserVerification(
                 verifyingUser.id,
                 status,
-                status === 'REJECTED' ? rejectionReason : ''
+                status === 'REJECTED' ? rejectionReason.trim() : ''
             );
             if (data.success) {
                 toaster.create({
@@ -194,8 +209,8 @@ export const UsersManagementModule = () => {
                         <Text fontSize="xs" fontWeight="700" color="gray.600" mb={1}>
                             KYC Verification Status
                         </Text>
-                        <HStack gap={2}>
-                            {['All', 'VERIFIED', 'PENDING', 'NOT_VERIFIED'].map((k) => (
+                        <HStack gap={2} flexWrap="wrap">
+                            {['All', 'VERIFIED', 'PENDING', 'REJECTED', 'NOT_VERIFIED'].map((k) => (
                                 <Button
                                     key={k}
                                     size="xs"
@@ -312,6 +327,20 @@ export const UsersManagementModule = () => {
                                                     View Details
                                                 </Button>
 
+                                                {canInspectCommunications && u.role !== 'admin' && (
+                                                    <Button
+                                                        size="xs"
+                                                        variant="outline"
+                                                        borderColor="#BFDBFE"
+                                                        color="#1769FF"
+                                                        borderRadius="md"
+                                                        onClick={() => setConnectInspectUser(u)}
+                                                    >
+                                                        <ChatIcon size={12} style={{ marginRight: '4px' }} />
+                                                        Connect
+                                                    </Button>
+                                                )}
+
                                                 {u.role !== 'admin' && (
                                                     <Button
                                                         size="xs"
@@ -403,20 +432,46 @@ export const UsersManagementModule = () => {
                             </Grid>
 
                             <Box p={3} borderWidth="1px" borderColor="gray.200" borderRadius="lg">
-                                <Text fontSize="xs" fontWeight="700" color="#0A1128" mb={1}>
-                                    National KYC Verification Status
+                                <Text fontSize="xs" fontWeight="700" color="#0A1128" mb={1.5}>
+                                    National KYC Verification & Identity Details
                                 </Text>
-                                <HStack gap={2} mb={2}>
-                                    <Badge colorPalette={selectedUser.verification_status === 'VERIFIED' ? 'green' : 'orange'}>
+                                <HStack gap={2} mb={2} flexWrap="wrap">
+                                    <Badge colorPalette={selectedUser.verification_status === 'VERIFIED' ? 'green' : selectedUser.verification_status === 'REJECTED' ? 'red' : 'orange'}>
                                         {selectedUser.verification_status}
                                     </Badge>
                                     {selectedUser.id_type && (
                                         <Badge variant="outline">{selectedUser.id_type}</Badge>
                                     )}
                                     {selectedUser.nid_number && (
-                                        <Text fontSize="2xs" fontFamily="mono">NID: {selectedUser.nid_number}</Text>
+                                        <Text fontSize="2xs" fontFamily="mono">ID: {selectedUser.nid_number}</Text>
                                     )}
                                 </HStack>
+                                <Grid templateColumns="repeat(2, 1fr)" gap={2} mb={2}>
+                                    <Text fontSize="2xs" color="gray.600">DOB: <strong>{selectedUser.date_of_birth ? String(selectedUser.date_of_birth).slice(0, 10) : 'N/A'}</strong></Text>
+                                    <Text fontSize="2xs" color="gray.600">Country: <strong>{selectedUser.country || 'N/A'}</strong></Text>
+                                    <Text fontSize="2xs" color="gray.600">City: <strong>{selectedUser.city || selectedUser.location || 'N/A'}</strong></Text>
+                                    <Text fontSize="2xs" color="gray.600">Address: <strong>{selectedUser.address || 'N/A'}</strong></Text>
+                                </Grid>
+                                {selectedUser.verification_note && (
+                                    <Text fontSize="2xs" color="gray.700" mb={2}>
+                                        User Note: {selectedUser.verification_note}
+                                    </Text>
+                                )}
+                                {selectedUser.kyc_document_path && (
+                                    <Button
+                                        as="a"
+                                        href={`/api/private/kyc/${selectedUser.id}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        size="xs"
+                                        variant="outline"
+                                        colorPalette="blue"
+                                        mt={1}
+                                        mb={2}
+                                    >
+                                        View Uploaded KYC Document
+                                    </Button>
+                                )}
                                 {selectedUser.rejection_reason && (
                                     <Text fontSize="2xs" color="red.600">
                                         Rejection Note: {selectedUser.rejection_reason}
@@ -425,7 +480,23 @@ export const UsersManagementModule = () => {
                             </Box>
                         </VStack>
 
-                        <Flex justify="flex-end" gap={3} mt={6}>
+                        <Flex justify="space-between" align="center" gap={3} mt={6}>
+                            {canInspectCommunications && selectedUser.role !== 'admin' ? (
+                                <Button
+                                    size="sm"
+                                    bg="#002147"
+                                    color="white"
+                                    _hover={{ bg: '#1769FF' }}
+                                    onClick={() => {
+                                        const u = selectedUser;
+                                        setSelectedUser(null);
+                                        setConnectInspectUser(u);
+                                    }}
+                                >
+                                    <ChatIcon size={14} style={{ marginRight: '6px' }} />
+                                    Inspect Connect Communications
+                                </Button>
+                            ) : <span />}
                             <Button size="sm" variant="outline" onClick={() => setSelectedUser(null)}>
                                 Close
                             </Button>
@@ -465,9 +536,30 @@ export const UsersManagementModule = () => {
                             </Text>
 
                             <Box p={3} bg="gray.50" borderRadius="lg">
-                                <Text fontSize="2xs" color="gray.500" fontWeight="700">DOCUMENT DETAILS</Text>
-                                <Text fontSize="xs">ID Type: {verifyingUser.id_type || 'National ID'}</Text>
-                                <Text fontSize="xs">Document Number: {verifyingUser.nid_number || 'N/A'}</Text>
+                                <Text fontSize="2xs" color="gray.500" fontWeight="700" mb={1}>SUBMISSION & IDENTITY DETAILS</Text>
+                                <Text fontSize="xs">Full Legal Name: <strong>{verifyingUser.name || 'N/A'}</strong></Text>
+                                <Text fontSize="xs">Date of Birth: <strong>{verifyingUser.date_of_birth ? String(verifyingUser.date_of_birth).slice(0, 10) : 'N/A'}</strong></Text>
+                                <Text fontSize="xs">ID Type: <strong>{verifyingUser.id_type || 'National ID'}</strong></Text>
+                                <Text fontSize="xs">Document Number: <strong>{verifyingUser.nid_number || 'N/A'}</strong></Text>
+                                {verifyingUser.verification_note && (
+                                    <Text fontSize="xs" mt={1} color="gray.700">Note: {verifyingUser.verification_note}</Text>
+                                )}
+                                {verifyingUser.kyc_document_path ? (
+                                    <Button
+                                        as="a"
+                                        href={`/api/private/kyc/${verifyingUser.id}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        size="xs"
+                                        variant="outline"
+                                        colorPalette="blue"
+                                        mt={2}
+                                    >
+                                        Open Private KYC Document
+                                    </Button>
+                                ) : (
+                                    <Text fontSize="2xs" color="red.600" mt={1}>No KYC document uploaded yet.</Text>
+                                )}
                             </Box>
 
                             <Box>
@@ -509,6 +601,12 @@ export const UsersManagementModule = () => {
                     </Box>
                 </Box>
             )}
+
+            <AdminConnectModal
+                isOpen={Boolean(connectInspectUser)}
+                targetUser={connectInspectUser}
+                onClose={() => setConnectInspectUser(null)}
+            />
         </Box>
     );
 };

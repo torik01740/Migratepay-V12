@@ -159,6 +159,10 @@ class DealService
      */
     public function createDeal(User $user, array $data): Deal
     {
+        if (!$user->isVerified()) {
+            throw new RuntimeException('Profile verification is required before initiating an escrow deal.');
+        }
+
         $counterpartyEmail = strtolower(trim($data['counterparty_email']));
 
         if ($counterpartyEmail === strtolower(trim($user->email))) {
@@ -261,6 +265,8 @@ class DealService
                 ]);
             }
 
+            app(ConnectService::class)->ensureDealConversation($deal);
+
             return $deal->fresh(['initiator', 'counterparty']);
         });
     }
@@ -328,6 +334,8 @@ class DealService
             $deal->status = 'funds_secured';
             $deal->accepted_at = now();
             $deal->save();
+
+            app(ConnectService::class)->ensureDealConversation($deal);
 
             if ($deal->initiator_id) {
                 Notification::create([
@@ -626,16 +634,21 @@ class DealService
             throw new RuntimeException('Not authorized.');
         }
 
+        $nowIso = now()->toISOString();
         $workspace = $deal->workspace ?? ['messages' => [], 'submissions' => [], 'extensions' => []];
         $workspace['messages'][] = [
+            'sender_id'   => $user->id,
             'sender'      => $user->email,
             'sender_name' => $user->name,
             'text'        => $text,
-            'at'          => now()->toISOString(),
+            'created_at'  => $nowIso,
+            'at'          => $nowIso,
         ];
 
         $deal->workspace = $workspace;
         $deal->save();
+
+        app(ConnectService::class)->mirrorDealWorkspaceMessage($deal, $user, $text);
 
         return $deal;
     }

@@ -7,6 +7,7 @@ export const UserAvatar = ({
     src = null,
     size = 'md', // 'sm' | 'md' | 'lg'
     isVerified = false,
+    isOnline = false,
     ...props
 }) => {
     const sizeMap = {
@@ -53,6 +54,20 @@ export const UserAvatar = ({
                     <Text as="span">{getInitials(name)}</Text>
                 )}
             </Flex>
+            {isOnline && (
+                <Box
+                    position="absolute"
+                    top="0px"
+                    right="0px"
+                    w={size === 'lg' ? 3.5 : 2.5}
+                    h={size === 'lg' ? 3.5 : 2.5}
+                    bg="#10B981"
+                    borderRadius="full"
+                    borderWidth="2px"
+                    borderColor="white"
+                    title="Online"
+                />
+            )}
             {isVerified && (
                 <Box
                     position="absolute"

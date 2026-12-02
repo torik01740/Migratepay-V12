@@ -28,6 +28,7 @@ import {
     PlusIcon,
     ShieldIcon,
     SupportIcon,
+    ChatIcon,
 } from '../../../components/common/Icons';
 
 export const ProjectManagementModule = ({ onNavigate }) => {
@@ -62,9 +63,16 @@ export const ProjectManagementModule = ({ onNavigate }) => {
             const data = await dealsApi.getAll();
             if (data.success && Array.isArray(data.deals)) {
                 setDeals(data.deals);
+                const urlDealId = typeof window !== 'undefined'
+                    ? Number(new URLSearchParams(window.location.search).get('deal'))
+                    : 0;
                 if (selectedDeal) {
                     const fresh = data.deals.find((d) => d.id === selectedDeal.id);
                     if (fresh) setSelectedDeal(fresh);
+                } else if (urlDealId) {
+                    const target = data.deals.find((d) => d.id === urlDealId);
+                    if (target) setSelectedDeal(target);
+                    else if (data.deals.length > 0) setSelectedDeal(data.deals[0]);
                 } else if (data.deals.length > 0) {
                     setSelectedDeal(data.deals[0]);
                 }
@@ -400,16 +408,34 @@ export const ProjectManagementModule = ({ onNavigate }) => {
                                 title={selectedDeal.title}
                                 subtitle={`Deal ID: #${selectedDeal.deal_id || selectedDeal.id} • Created on ${new Date(selectedDeal.created_at).toLocaleDateString()}`}
                                 headerRight={
-                                    <Badge
-                                        colorPalette={getStatusStyle(selectedDeal.status).palette}
-                                        variant="subtle"
-                                        fontSize="xs"
-                                        px={2.5}
-                                        py={1}
-                                        borderRadius="md"
-                                    >
-                                        {getStatusStyle(selectedDeal.status).label}
-                                    </Badge>
+                                    <HStack gap={2}>
+                                        <Button
+                                            size="xs"
+                                            variant="outline"
+                                            borderColor="#BFDBFE"
+                                            color="#1769FF"
+                                            borderRadius="md"
+                                            onClick={() => {
+                                                if (typeof window !== 'undefined') {
+                                                    window.history.pushState({ navId: 'Messages' }, '', `/dashboard/connect?deal=${selectedDeal.id}`);
+                                                }
+                                                onNavigate?.('Messages');
+                                            }}
+                                        >
+                                            <ChatIcon size={13} style={{ marginRight: '5px' }} />
+                                            Open in Connect
+                                        </Button>
+                                        <Badge
+                                            colorPalette={getStatusStyle(selectedDeal.status).palette}
+                                            variant="subtle"
+                                            fontSize="xs"
+                                            px={2.5}
+                                            py={1}
+                                            borderRadius="md"
+                                        >
+                                            {getStatusStyle(selectedDeal.status).label}
+                                        </Badge>
+                                    </HStack>
                                 }
                             >
                                 <Grid templateColumns={{ base: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)' }} gap={4} p={3} bg="gray.50" borderRadius="xl" mb={4}>

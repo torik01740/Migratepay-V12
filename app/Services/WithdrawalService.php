@@ -40,32 +40,63 @@ class WithdrawalService
 
         if ($data['type'] === 'bank') {
             $payload = array_merge($payload, [
-                'bank_name'      => $data['bank_name'] ?? null,
-                'branch'         => $data['branch'] ?? null,
-                'routing_number' => $data['routing_number'] ?? null,
-                'account_name'   => $data['account_name'] ?? null,
-                'account_number' => $data['account_number'] ?? null,
+                'bank_name'       => $data['bank_name'] ?? null,
+                'branch'          => $data['branch'] ?? null,
+                'routing_number'  => $data['routing_number'] ?? null,
+                'account_name'    => $data['account_name'] ?? null,
+                'account_number'  => $data['account_number'] ?? null,
+                'mobile_provider' => null,
+                'mobile_number'   => null,
             ]);
         } else {
             $payload = array_merge($payload, [
                 'mobile_provider' => $data['mobile_provider'] ?? null,
                 'mobile_number'   => $data['mobile_number'] ?? null,
+                'account_name'    => $data['account_name'] ?? $user->name,
+                'bank_name'       => null,
+                'branch'          => null,
+                'routing_number'  => null,
+                'account_number'  => null,
             ]);
         }
 
+        $wantsDefault = !empty($data['is_default']);
+
         if ($methodId) {
             $method = WithdrawalMethod::where('user_id', $user->id)->findOrFail($methodId);
+            if ($wantsDefault) {
+                WithdrawalMethod::where('user_id', $user->id)->where('id', '!=', $method->id)->update(['is_default' => false]);
+                $payload['is_default'] = true;
+            }
             $method->update($payload);
             $message = 'Withdrawal method updated successfully.';
         } else {
+            $hasExisting = WithdrawalMethod::where('user_id', $user->id)->exists();
+            if ($wantsDefault || !$hasExisting) {
+                WithdrawalMethod::where('user_id', $user->id)->update(['is_default' => false]);
+                $payload['is_default'] = true;
+            }
             $method = WithdrawalMethod::create($payload);
             $message = 'Withdrawal method added successfully.';
         }
 
         return [
-            'method'  => $method,
+            'method'  => $method->fresh(),
             'message' => $message,
         ];
+    }
+
+    /**
+     * Set a specific withdrawal method as default for the user.
+     */
+    public function setDefaultMethod(User $user, int $methodId): WithdrawalMethod
+    {
+        $method = WithdrawalMethod::where('user_id', $user->id)->findOrFail($methodId);
+        WithdrawalMethod::where('user_id', $user->id)->update(['is_default' => false]);
+        $method->is_default = true;
+        $method->save();
+
+        return $method->fresh();
     }
 
     /**
@@ -83,7 +114,16 @@ class WithdrawalService
             throw new RuntimeException('Cannot delete this method while a withdrawal is pending.');
         }
 
+        $wasDefault = (bool) $method->is_default;
         $method->delete();
+
+        if ($wasDefault) {
+            $replacement = WithdrawalMethod::where('user_id', $user->id)->latest()->first();
+            if ($replacement) {
+                $replacement->is_default = true;
+                $replacement->save();
+            }
+        }
     }
 
     /**

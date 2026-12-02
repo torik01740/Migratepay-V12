@@ -473,6 +473,9 @@ export const CreateDealModule = ({ onNavigate }) => {
                 });
             }
         } catch (err) {
+            if (err?.response?.status === 403 && err?.response?.data?.verification_required) {
+                await refreshUser();
+            }
             toaster.create({
                 title: 'Deal Error',
                 description: err?.response?.data?.message || err.message || 'An unexpected error occurred.',
@@ -509,6 +512,96 @@ export const CreateDealModule = ({ onNavigate }) => {
         padding: '10px 0',
         fontFamily: 'inherit',
     };
+
+    const isVerified = user?.verification_status === 'VERIFIED';
+    const verificationStatus = user?.verification_status || 'NOT_VERIFIED';
+
+    if (user && !isVerified) {
+        return (
+            <Box maxW="100%" overflowX="hidden">
+                <Box
+                    position="relative"
+                    overflow="hidden"
+                    borderRadius="2xl"
+                    borderWidth="1px"
+                    borderColor="#FDE68A"
+                    bg="linear-gradient(135deg, #0A1128 0%, #10255A 60%, #1769FF 100%)"
+                    color="white"
+                    p={{ base: 6, md: 10 }}
+                    boxShadow="0 14px 36px rgba(10, 17, 40, 0.18)"
+                >
+                    <VStack align="flex-start" gap={5} maxW="640px">
+                        <Flex
+                            w="56px"
+                            h="56px"
+                            borderRadius="2xl"
+                            bg={verificationStatus === 'REJECTED' ? 'rgba(239, 68, 68, 0.22)' : 'rgba(245, 158, 11, 0.22)'}
+                            borderWidth="1px"
+                            borderColor={verificationStatus === 'REJECTED' ? '#FCA5A5' : '#FCD34D'}
+                            align="center"
+                            justify="center"
+                        >
+                            <AlertCircleIcon size={28} color={verificationStatus === 'REJECTED' ? '#FCA5A5' : '#FCD34D'} />
+                        </Flex>
+
+                        <Box>
+                            <Text fontSize="xs" fontWeight="800" color="#93C5FD" textTransform="uppercase" letterSpacing="0.08em" mb={1}>
+                                Verification Gate • {verificationStatus === 'PENDING' ? 'Pending Review' : verificationStatus === 'REJECTED' ? 'Rejected' : 'Unverified Account'}
+                            </Text>
+                            <Heading fontSize={{ base: 'xl', md: '2xl' }} fontWeight="800" mb={2}>
+                                Profile Verification Required
+                            </Heading>
+                            <Text fontSize="sm" color="whiteAlpha.850" lineHeight="1.7">
+                                {verificationStatus === 'PENDING'
+                                    ? 'Your profile verification request is currently under review by MigratePay administrators. You will be able to initiate new escrow deals immediately after approval.'
+                                    : verificationStatus === 'REJECTED'
+                                        ? 'Your previous verification submission was rejected. Please review the reason below and resubmit your profile verification to unlock escrow deal creation.'
+                                        : 'To protect all buyers and sellers on MigratePay, your identity profile must be verified before initiating a new escrow deal.'}
+                            </Text>
+                        </Box>
+
+                        {verificationStatus === 'REJECTED' && user?.rejection_reason && (
+                            <Box w="100%" bg="rgba(239, 68, 68, 0.16)" borderWidth="1px" borderColor="rgba(252, 165, 165, 0.45)" borderRadius="xl" p={4}>
+                                <Text fontSize="xs" fontWeight="800" color="#FECACA" mb={1}>
+                                    Administrator Rejection Reason:
+                                </Text>
+                                <Text fontSize="xs" color="whiteAlpha.900">
+                                    {user.rejection_reason}
+                                </Text>
+                            </Box>
+                        )}
+
+                        <HStack gap={3} flexWrap="wrap" pt={1}>
+                            <Button
+                                size="sm"
+                                bg="white"
+                                color="#0A1128"
+                                _hover={{ bg: '#EFF6FF' }}
+                                borderRadius="xl"
+                                px={5}
+                                fontWeight="800"
+                                onClick={() => onNavigate?.('ProfileEdit')}
+                            >
+                                Complete Profile
+                            </Button>
+                            <Button
+                                size="sm"
+                                bg="#10B981"
+                                color="white"
+                                _hover={{ bg: '#059669' }}
+                                borderRadius="xl"
+                                px={5}
+                                fontWeight="800"
+                                onClick={() => onNavigate?.('Profile')}
+                            >
+                                Go to Profile Verification
+                            </Button>
+                        </HStack>
+                    </VStack>
+                </Box>
+            </Box>
+        );
+    }
 
     return (
         <Box maxW="100%" overflowX="hidden">

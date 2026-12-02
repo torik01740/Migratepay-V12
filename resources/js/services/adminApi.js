@@ -267,6 +267,36 @@ export const adminApi = {
         const response = await api.post('/api/admin/security/policies', payload);
         return response.data;
     },
+
+    // 18. Connect Communication Oversight & Audit Logs
+    async getConnectConversations(params = {}) {
+        const response = await api.get('/api/admin/connect/conversations', { params });
+        return response.data;
+    },
+    async getUserConnectConversations(userId, params = {}) {
+        const response = await api.get(`/api/admin/connect/users/${userId}/conversations`, { params });
+        return response.data;
+    },
+    async getConnectConversationDetail(conversationId, params = {}) {
+        const response = await api.get(`/api/admin/connect/conversations/${conversationId}`, { params });
+        return response.data;
+    },
+    async lockConnectConversation(conversationId, reason) {
+        const response = await api.post(`/api/admin/connect/conversations/${conversationId}/lock`, { reason });
+        return response.data;
+    },
+    async unlockConnectConversation(conversationId, reason) {
+        const response = await api.post(`/api/admin/connect/conversations/${conversationId}/unlock`, { reason });
+        return response.data;
+    },
+    async postConnectAdminNotice(conversationId, body, reason) {
+        const response = await api.post(`/api/admin/connect/conversations/${conversationId}/notice`, { body, reason });
+        return response.data;
+    },
+    async getConnectAuditLogs(params = {}) {
+        const response = await api.get('/api/admin/connect/audit-logs', { params });
+        return response.data;
+    },
 };
 
 export default adminApi;

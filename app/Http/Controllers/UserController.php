@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Notification;
 use App\Models\User;
 use App\Services\AuditLogService;
 use Illuminate\Http\JsonResponse;
@@ -14,19 +15,28 @@ class UserController extends Controller
      * Accessible by customers to inspect counterparty reputation.
      * Preserves: resources/js/api/userAndSupport.js: getUserReviews(userId)
      */
-    public function reviews(User $user): JsonResponse
+    public function reviews(Request $request, User $user): JsonResponse
     {
-        $reviews = $user->reviewsReceived()->with('reviewer:id,name,username,profile_photo')->latest()->get();
+        $roleFilter = (string) $request->query('role', 'all');
+        $page = (int) $request->query('page', 1);
+        $perPage = (int) $request->query('per_page', 10);
+
+        $data = PublicProfileController::buildPublicProfileData($user, $roleFilter, $page, $perPage);
 
         return response()->json([
-            'success' => true,
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'username' => $user->username,
+            'success'          => true,
+            'user'             => [
+                'id'                  => $user->id,
+                'name'                => $user->display_name ?: $user->name,
+                'username'            => $user->username,
                 'verification_status' => $user->verification_status,
             ],
-            'reviews' => $reviews,
+            'reviews'          => $data['reviews'],
+            'rating_breakdown' => $data['rating_breakdown'],
+            'review_counts'    => $data['review_counts'],
+            'overall_rating'   => $data['overall_rating'],
+            'total_reviews'    => $data['total_reviews'],
+            'reviews_meta'     => $data['reviews_meta'],
         ]);
     }
 
@@ -120,19 +130,52 @@ class UserController extends Controller
 
         $validated = $request->validate([
             'verification_status' => 'required|string|in:VERIFIED,NOT_VERIFIED,REJECTED,PENDING',
-            'rejection_reason' => 'nullable|string',
+            'rejection_reason'    => 'required_if:verification_status,REJECTED|nullable|string|max:1000',
         ]);
 
+        $previousStatus = $user->verification_status;
         $user->verification_status = $validated['verification_status'];
         if ($validated['verification_status'] === 'VERIFIED') {
             $user->verified_at = now();
             $user->verified_by = auth()->id();
             $user->rejection_reason = null;
         } elseif ($validated['verification_status'] === 'REJECTED') {
-            $user->rejection_reason = $validated['rejection_reason'] ?? 'Verification documents rejected by administrator.';
+            $user->rejection_reason = trim((string) $validated['rejection_reason']);
         }
         $user->verification_updated_at = now();
+
+        $history = is_array($user->verification_history) ? $user->verification_history : [];
+        $history[] = [
+            'action'      => match ($validated['verification_status']) {
+                'VERIFIED' => 'approved',
+                'REJECTED' => 'rejected',
+                default    => strtolower($validated['verification_status']),
+            },
+            'from_status' => $previousStatus,
+            'status'      => $validated['verification_status'],
+            'actor_id'    => $authUser->id,
+            'actor_name'  => $authUser->name,
+            'reason'      => $validated['verification_status'] === 'REJECTED' ? $user->rejection_reason : null,
+            'timestamp'   => now()->toIso8601String(),
+        ];
+        $user->verification_history = $history;
         $user->save();
+
+        if ($validated['verification_status'] === 'VERIFIED') {
+            Notification::create([
+                'user_id' => $user->id,
+                'type'    => 'verification_approved',
+                'title'   => 'Profile Verification Approved',
+                'message' => 'Congratulations! Your identity verification has been approved. You can now initiate escrow deals.',
+            ]);
+        } elseif ($validated['verification_status'] === 'REJECTED') {
+            Notification::create([
+                'user_id' => $user->id,
+                'type'    => 'verification_rejected',
+                'title'   => 'Profile Verification Rejected',
+                'message' => "Your profile verification request was rejected. Reason: {$user->rejection_reason}. You can review and resubmit your verification request.",
+            ]);
+        }
 
         AuditLogService::log(
             'admin.user_verification_updated',
@@ -143,7 +186,7 @@ class UserController extends Controller
         return response()->json([
             'success' => true,
             'message' => "User verification status updated to {$user->verification_status}.",
-            'user' => $user,
+            'user'    => $user->fresh(),
         ]);
     }
 }

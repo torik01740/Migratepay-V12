@@ -44,7 +44,11 @@ export const Topbar = ({
 
                 <HStack gap={2}>
                     <Text fontSize="md" fontWeight="800" color="#0A1128">
-                        {activeNav}
+                        {activeNav === 'Messages'
+                            ? 'Connect'
+                            : activeNav === 'ConnectOversight'
+                            ? 'Connect Oversight'
+                            : activeNav}
                     </Text>
                     <Badge
                         colorPalette={portal === 'admin' ? 'red' : 'blue'}

@@ -37,8 +37,9 @@ class WithdrawalController extends Controller
             'routing_number'  => 'required_if:type,bank|nullable|string|max:50',
             'account_name'    => 'required_if:type,bank|nullable|string|max:100',
             'account_number'  => 'required_if:type,bank|nullable|string|max:50',
-            'mobile_provider' => 'required_if:type,mobile|nullable|string|max:50',
+            'mobile_provider' => 'required_if:type,mobile|nullable|in:bKash,Nagad,Rocket',
             'mobile_number'   => 'required_if:type,mobile|nullable|string|max:50',
+            'is_default'      => 'nullable|boolean',
             'method_id'       => 'nullable|integer',
         ]);
 
@@ -48,6 +49,19 @@ class WithdrawalController extends Controller
             'success' => true,
             'message' => $result['message'],
             'method'  => $result['method'],
+        ]);
+    }
+
+    /**
+     * Set a saved withdrawal method as the default destination.
+     */
+    public function methodSetDefault(int $id): JsonResponse
+    {
+        $method = $this->withdrawalService->setDefaultMethod(Auth::user(), $id);
+        return response()->json([
+            'success' => true,
+            'message' => 'Default withdrawal method updated.',
+            'method'  => $method,
         ]);
     }
 

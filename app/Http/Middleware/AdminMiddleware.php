@@ -203,6 +203,8 @@ class AdminMiddleware
                 || ($request->is('api/admin/deals*') && $request->isMethod('get'))
                 || ($request->is('api/admin/deposits*') && $request->isMethod('get'))
                 || ($request->is('api/admin/withdrawals*') && $request->isMethod('get'))
+                || ($request->is('api/admin/connect/conversations*') && $request->isMethod('get'))
+                || ($request->is('api/admin/connect/attachments*') && $request->isMethod('get'))
                 || $request->is('api/notifications*');
 
             if (!$isAllowed) {

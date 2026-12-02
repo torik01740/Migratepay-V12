@@ -41,6 +41,7 @@ export const financeApi = {
     submitWithdrawal: (data) => api.post('/api/withdrawals', data).then((res) => res.data),
     getWithdrawalMethods: () => api.get('/api/withdrawal-methods').then((res) => res.data),
     saveWithdrawalMethod: (data) => api.post('/api/withdrawal-methods', data).then((res) => res.data),
+    setDefaultWithdrawalMethod: (id) => api.post(`/api/withdrawal-methods/${id}/default`).then((res) => res.data),
     deleteWithdrawalMethod: (id) => api.delete(`/api/withdrawal-methods/${id}`).then((res) => res.data),
     getTransactions: (page = 1) => api.get(`/api/transactions?page=${page}`).then((res) => res.data),
 };
@@ -48,12 +49,23 @@ export const financeApi = {
 export const userProfileApi = {
     getMe: () => api.get('/api/me').then((res) => res.data),
     updateProfile: (data) => api.put('/api/profile', data).then((res) => res.data),
+    getPublicProfile: (identifier = '', params = {}) =>
+        api.get(identifier ? `/api/user/public-profile/${encodeURIComponent(identifier)}` : '/api/user/public-profile', { params }).then((res) => res.data),
     changePassword: (data) => api.post('/api/change-password', data).then((res) => res.data),
-    requestVerification: (data) => api.post('/api/user/request-verification', data).then((res) => res.data),
+    requestVerification: (data) => api.post('/api/user/request-verification', data, {
+        headers: data instanceof FormData ? { 'Content-Type': 'multipart/form-data' } : undefined,
+    }).then((res) => res.data),
+    getSecurityOverview: () => api.get('/api/user/security/overview').then((res) => res.data),
+    requestEmailChange: (data) => api.post('/api/user/security/email-change', data).then((res) => res.data),
+    verifyEmailChange: (code) => api.post('/api/user/security/email-verify', { code }).then((res) => res.data),
+    cancelEmailChange: () => api.post('/api/user/security/email-cancel').then((res) => res.data),
+    requestPhoneChange: (data) => api.post('/api/user/security/phone-change', data).then((res) => res.data),
+    verifyPhoneChange: (code) => api.post('/api/user/security/phone-verify', { code }).then((res) => res.data),
+    cancelPhoneChange: () => api.post('/api/user/security/phone-cancel').then((res) => res.data),
     getNotifications: () => api.get('/api/notifications').then((res) => res.data),
     markNotificationRead: (id) => api.post(`/api/notifications/${id}/read`).then((res) => res.data),
     markAllNotificationsRead: () => api.post('/api/notifications/read-all').then((res) => res.data),
-    getUserReviews: (userId) => api.get(`/api/users/${userId}/reviews`).then((res) => res.data),
+    getUserReviews: (userId, params = {}) => api.get(`/api/users/${userId}/reviews`, { params }).then((res) => res.data),
 };
 
 export const supportDeskApi = {

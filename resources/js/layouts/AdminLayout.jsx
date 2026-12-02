@@ -31,12 +31,15 @@ import { KnowledgeBaseModule } from '../pages/dashboard/admin/KnowledgeBaseModul
 import { LedgerAuditModule } from '../pages/dashboard/admin/LedgerAuditModule';
 import { SecurityPoliciesModule } from '../pages/dashboard/admin/SecurityPoliciesModule';
 import { SystemAlertsModule, UnreadBanner } from '../pages/dashboard/admin/SystemAlertsModule';
+import { ConnectOversightModule } from '../pages/dashboard/admin/ConnectOversightModule';
 
 const ROUTE_NAV_MAP = {
     users: 'Users',
     deposits: 'Deposits',
     withdrawals: 'Withdrawals',
     deals: 'Deals',
+    connect: 'ConnectOversight',
+    connectoversight: 'ConnectOversight',
     gateways: 'Gateways',
     charges: 'Charges',
     support: 'Support',
@@ -117,6 +120,8 @@ export const AdminLayout = () => {
                 return <WithdrawalsManagementModule />;
             case 'Deals':
                 return <DealsManagementModule />;
+            case 'ConnectOversight':
+                return <ConnectOversightModule />;
             case 'Gateways':
                 return <PaymentGatewaysModule />;
             case 'Charges':

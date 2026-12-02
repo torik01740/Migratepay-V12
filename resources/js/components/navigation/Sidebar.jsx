@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Box, Flex, VStack, HStack, Text, Badge, Button } from '@chakra-ui/react';
 import { useAuth } from '../../hooks/useAuth';
+import connectApi from '../../services/connectApi';
+import { getEcho } from '../../services/echo';
 import { UserAvatar } from '../common/UserAvatar';
 import {
     DashboardIcon,
@@ -22,6 +24,7 @@ import {
     SettingsIcon,
     BellIcon,
     MenuIcon,
+    ChevronDownIcon,
 } from '../common/Icons';
 
 export const Sidebar = ({
@@ -33,6 +36,47 @@ export const Sidebar = ({
     isMobile = false,
 }) => {
     const { user, logout } = useAuth();
+    const [connectUnread, setConnectUnread] = useState(0);
+    const isProfileNav = ['Profile', 'ProfilePublic', 'ProfileEdit', 'ProfileSecurity', 'WithdrawalMethods'].includes(activeNav);
+    const [profileMenuOpen, setProfileMenuOpen] = useState(isProfileNav);
+
+    useEffect(() => {
+        if (isProfileNav) {
+            setProfileMenuOpen(true);
+        }
+    }, [isProfileNav]);
+
+    useEffect(() => {
+        if (portal !== 'user' || !user?.id) return;
+        let active = true;
+
+        const refreshUnread = () => {
+            connectApi.getConversations().then((res) => {
+                if (active && res?.success) {
+                    setConnectUnread(Number(res.total_unread || 0));
+                }
+            }).catch(() => {});
+        };
+
+        refreshUnread();
+        const timer = setInterval(refreshUnread, 15000);
+
+        const echo = getEcho();
+        const channel = echo ? echo.private(`connect.user.${user.id}`) : null;
+        if (channel) {
+            channel.listen('.connect.message.sent', refreshUnread);
+            channel.listen('.connect.messages.read', refreshUnread);
+        }
+
+        return () => {
+            active = false;
+            clearInterval(timer);
+            if (channel) {
+                channel.stopListening('.connect.message.sent', refreshUnread);
+                channel.stopListening('.connect.messages.read', refreshUnread);
+            }
+        };
+    }, [portal, user?.id]);
 
     const userNavItems = [
         { id: 'Dashboard', label: 'Command Center', icon: DashboardIcon },
@@ -41,8 +85,18 @@ export const Sidebar = ({
         { id: 'Deposit', label: 'Add Balance', icon: DepositIcon },
         { id: 'Withdraw', label: 'Withdraw Funds', icon: WithdrawalIcon },
         { id: 'Activity', label: 'Financial Ledger', icon: ActivityIcon },
-        { id: 'Messages', label: 'Deal Messages', icon: ChatIcon },
-        { id: 'Profile', label: 'Profile & KYC', icon: UsersIcon },
+        { id: 'Messages', label: 'Connect', icon: ChatIcon, badge: connectUnread > 0 ? String(connectUnread) : undefined },
+        {
+            id: 'Profile',
+            label: 'Profile Settings',
+            icon: UsersIcon,
+            children: [
+                { id: 'Profile', label: 'Overview' },
+                { id: 'ProfileEdit', label: 'Edit Profile' },
+                { id: 'ProfileSecurity', label: 'Security Settings' },
+                { id: 'WithdrawalMethods', label: 'Withdrawal Methods' },
+            ],
+        },
         { id: 'Support', label: 'Support Tickets', icon: SupportIcon },
         { id: 'Security', label: 'Ironclad Security', icon: SecurityIcon },
     ];
@@ -54,6 +108,7 @@ export const Sidebar = ({
         { id: 'Deposits', label: 'Deposit Requests', icon: DepositIcon, badge: 'Review' },
         { id: 'Withdrawals', label: 'Withdrawal Approvals', icon: WithdrawalIcon },
         { id: 'Deals', label: 'Disputes & Deals', icon: DealsIcon },
+        { id: 'ConnectOversight', label: 'Connect Oversight', icon: ChatIcon },
         { id: 'Gateways', label: 'Payment Vault', icon: GatewaysIcon },
         { id: 'Charges', label: 'Commission Tiers', icon: WalletIcon },
         { id: 'Support', label: 'Support Queue', icon: SupportIcon },
@@ -162,7 +217,98 @@ export const Sidebar = ({
 
                     {navItems.map((item) => {
                         const Icon = item.icon;
-                        const isActive = activeNav === item.id;
+                        const hasChildren = Array.isArray(item.children) && item.children.length > 0;
+                        const isChildActive = hasChildren && (item.children.some((c) => c.id === activeNav) || (item.id === 'Profile' && isProfileNav));
+                        const isActive = hasChildren ? isChildActive : activeNav === item.id;
+
+                        if (hasChildren) {
+                            return (
+                                <Box key={item.id} w="100%">
+                                    <Flex
+                                        as="button"
+                                        align="center"
+                                        justify="space-between"
+                                        px={3}
+                                        py={2.5}
+                                        borderRadius="lg"
+                                        cursor="pointer"
+                                        transition="all 0.15s ease-in-out"
+                                        bg={isActive && !profileMenuOpen ? '#1769FF' : isActive ? 'whiteAlpha.150' : 'transparent'}
+                                        color={isActive ? 'white' : 'whiteAlpha.800'}
+                                        fontWeight={isActive ? '700' : '500'}
+                                        fontSize="sm"
+                                        textAlign="left"
+                                        w="100%"
+                                        border="none"
+                                        _hover={{
+                                            bg: isActive ? 'whiteAlpha.200' : 'whiteAlpha.100',
+                                            color: 'white',
+                                        }}
+                                        onClick={() => {
+                                            setProfileMenuOpen((prev) => !prev);
+                                        }}
+                                    >
+                                        <HStack gap={3}>
+                                            <Icon size={18} color={isActive ? '#FFFFFF' : '#94A3B8'} />
+                                            <Text as="span">{item.label}</Text>
+                                        </HStack>
+                                        <Box
+                                            transform={profileMenuOpen ? 'rotate(180deg)' : 'rotate(0deg)'}
+                                            transition="transform 0.15s ease"
+                                            display="flex"
+                                            alignItems="center"
+                                        >
+                                            <ChevronDownIcon size={14} color={isActive ? '#FFFFFF' : '#94A3B8'} />
+                                        </Box>
+                                    </Flex>
+
+                                    {profileMenuOpen && (
+                                        <VStack align="stretch" gap={1} pl={7} pr={1} pt={1} pb={1}>
+                                            {item.children.map((sub) => {
+                                                const subActive = activeNav === sub.id || (sub.id === 'Profile' && activeNav === 'ProfilePublic');
+                                                return (
+                                                    <Flex
+                                                        key={sub.id}
+                                                        as="button"
+                                                        align="center"
+                                                        px={3}
+                                                        py={2}
+                                                        borderRadius="lg"
+                                                        cursor="pointer"
+                                                        transition="all 0.15s ease-in-out"
+                                                        bg={subActive ? '#1769FF' : 'transparent'}
+                                                        color={subActive ? 'white' : 'whiteAlpha.700'}
+                                                        fontWeight={subActive ? '700' : '500'}
+                                                        fontSize="xs"
+                                                        textAlign="left"
+                                                        w="100%"
+                                                        border="none"
+                                                        _hover={{
+                                                            bg: subActive ? '#1769FF' : 'whiteAlpha.100',
+                                                            color: 'white',
+                                                        }}
+                                                        onClick={() => {
+                                                            if (onNavSelect) onNavSelect(sub.id);
+                                                            if (isMobile && onClose) onClose();
+                                                        }}
+                                                    >
+                                                        <Box
+                                                            w="5px"
+                                                            h="5px"
+                                                            borderRadius="full"
+                                                            bg={subActive ? 'white' : 'whiteAlpha.400'}
+                                                            mr={2.5}
+                                                            flexShrink={0}
+                                                        />
+                                                        <Text as="span">{sub.label}</Text>
+                                                    </Flex>
+                                                );
+                                            })}
+                                        </VStack>
+                                    )}
+                                </Box>
+                            );
+                        }
 
                         return (
                             <Flex
@@ -223,7 +369,8 @@ export const Sidebar = ({
                     mb={3}
                 >
                     <UserAvatar
-                        name={user?.name || user?.username || 'User'}
+                        name={user?.display_name || user?.name || user?.username || 'User'}
+                        src={user?.profile_photo ? (user.profile_photo.startsWith('http') || user.profile_photo.startsWith('/') ? user.profile_photo : `/${user.profile_photo}`) : undefined}
                         size="sm"
                         isVerified={user?.verification_status === 'VERIFIED'}
                     />

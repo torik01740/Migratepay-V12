@@ -91,18 +91,21 @@ export const WithdrawalModule = () => {
         e.preventDefault();
         setSavingMethod(true);
         try {
-            const payload = {
-                type: newMethod.type,
-                name: newMethod.type === 'bank' ? newMethod.bank_name : `${newMethod.mobile_provider} Wallet`,
-                account_name: newMethod.account_name || user?.name,
-                account_number: newMethod.type === 'bank' ? newMethod.account_number : newMethod.mobile_number,
-                bank_name: newMethod.bank_name || null,
-                branch: newMethod.branch || null,
-                routing_number: newMethod.routing_number || null,
-                details: {
-                    provider: newMethod.mobile_provider,
-                },
-            };
+            const payload = newMethod.type === 'bank'
+                ? {
+                    type: 'bank',
+                    bank_name: newMethod.bank_name,
+                    branch: newMethod.branch,
+                    routing_number: newMethod.routing_number,
+                    account_name: newMethod.account_name || user?.name,
+                    account_number: newMethod.account_number,
+                }
+                : {
+                    type: 'mobile',
+                    mobile_provider: newMethod.mobile_provider,
+                    mobile_number: newMethod.mobile_number,
+                    account_name: newMethod.account_name || user?.name,
+                };
 
             const data = await financeApi.saveWithdrawalMethod(payload);
             if (data.success) {
@@ -120,7 +123,7 @@ export const WithdrawalModule = () => {
     const handleDeleteMethod = async (id) => {
         if (!window.confirm('Delete this saved payout method?')) return;
         try {
-            const res = await financeApi.deleteMethod(id);
+            const res = await financeApi.deleteWithdrawalMethod(id);
             if (res.success) {
                 toaster.create({ title: 'Method Removed', description: 'Payout account removed.', type: 'info' });
                 loadData();
@@ -267,10 +270,10 @@ export const WithdrawalModule = () => {
                                                 >
                                                     <Box>
                                                         <Text fontSize="xs" fontWeight="800" color="#0A1128">
-                                                            {m.name || m.bank_name || 'Payout Account'}
+                                                            {m.provider_label || m.name || m.bank_name || m.mobile_provider || 'Payout Account'}
                                                         </Text>
                                                         <Text fontSize="2xs" color="gray.500">
-                                                            A/C: {m.account_number} • {m.account_name}
+                                                            A/C: {m.masked_account || m.account_number || m.mobile_number} • {m.account_name || user?.name}
                                                         </Text>
                                                     </Box>
                                                     <Button

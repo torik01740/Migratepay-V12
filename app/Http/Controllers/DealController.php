@@ -44,6 +44,17 @@ class DealController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $user = Auth::user();
+        if (!$user || !$user->isVerified()) {
+            return response()->json([
+                'success'               => false,
+                'message'               => 'Profile verification is required before initiating an escrow deal.',
+                'verification_required' => true,
+                'verification_status'   => $user?->verification_status ?? 'NOT_VERIFIED',
+                'redirect_to'           => '/dashboard/profile',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'title'              => 'required|string|max:255',
             'amount'             => 'required|numeric|min:10',
