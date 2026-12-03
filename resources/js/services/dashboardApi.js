@@ -44,6 +44,9 @@ export const financeApi = {
     setDefaultWithdrawalMethod: (id) => api.post(`/api/withdrawal-methods/${id}/default`).then((res) => res.data),
     deleteWithdrawalMethod: (id) => api.delete(`/api/withdrawal-methods/${id}`).then((res) => res.data),
     getTransactions: (page = 1) => api.get(`/api/transactions?page=${page}`).then((res) => res.data),
+    getLedger: (params = {}) => api.get('/api/ledger', { params }).then((res) => res.data),
+    downloadLedgerPdf: (params = {}) =>
+        api.get('/api/ledger/statement/pdf', { params, responseType: 'blob' }),
 };
 
 export const userProfileApi = {
@@ -81,6 +84,11 @@ export const supportDeskApi = {
         }).then((res) => res.data),
 };
 
+export const dashboardApi = {
+    getSummary: () => api.get('/api/dashboard/summary').then((res) => res.data),
+    search: (q) => api.get('/api/dashboard/search', { params: { q } }).then((res) => res.data),
+};
+
 export const mfaApi = {
     getStatus: () => api.get('/api/user/mfa/status').then((res) => res.data),
     setup: () => api.post('/api/user/mfa/setup').then((res) => res.data),
@@ -91,6 +99,7 @@ export const mfaApi = {
 };
 
 export default {
+    dashboardApi,
     dealsApi,
     financeApi,
     userProfileApi,

@@ -912,7 +912,7 @@
                 <form onsubmit="event.preventDefault(); goToStep2();">
                     <div class="form-group">
                         <label class="form-label">Full Name</label>
-                        <input type="text" class="form-control" id="reg-name" placeholder="As per NID/Passport" oninput="validateInput(this, 'name')">
+                        <input type="text" class="form-control" id="reg-name" placeholder="As per NID or Birth Certificate" oninput="validateInput(this, 'name')">
                         <svg class="success-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
                     </div>
 
@@ -966,7 +966,7 @@
                     <div class="form-group">
                         <label class="form-label">
                             Date of Birth 
-                            <span class="tooltip-icon" title="You must be 18+ to use Migratepay escrow services.">
+                            <span class="tooltip-icon" title="You must be at least 15 years old to sign up.">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
                             </span>
                         </label>
@@ -1188,12 +1188,30 @@
             }, 4000);
         }
 
+        function calculateAge(dobValue) {
+            if (!dobValue) return -1;
+            const birth = new Date(dobValue + 'T00:00:00');
+            if (Number.isNaN(birth.getTime())) return -1;
+            const today = new Date();
+            let age = today.getFullYear() - birth.getFullYear();
+            if (today.getMonth() < birth.getMonth() || (today.getMonth() === birth.getMonth() && today.getDate() < birth.getDate())) {
+                age--;
+            }
+            return age;
+        }
+
         let validationTimeout = {};
         async function validateInput(element, type) {
             let isValid = false;
-            if (type === 'name') isValid = element.value.length > 2;
-            if (type === 'username') isValid = element.value.length > 2;
-            if (type === 'email') isValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(element.value);
+            if (type === 'name') isValid = element.value.trim().length > 2;
+            if (type === 'username') {
+                const normalized = element.value.replace(/^@+/, '').trim().toLowerCase();
+                if (element.value !== normalized && normalized.length > 0) {
+                    element.value = normalized;
+                }
+                isValid = normalized.length >= 3 && /^[a-z0-9._-]+$/.test(normalized);
+            }
+            if (type === 'email') isValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(element.value.trim());
             if (type === 'phone') {
                 element.value = element.value.replace(/[^0-9]/g, '');
                 if (element.value.length === 11 && element.value.startsWith('0')) {
@@ -1207,15 +1225,23 @@
             }
             if (type === 'select') isValid = element.value !== '';
             if (type === 'dob') {
-                const birth = new Date(element.value);
-                const today = new Date();
-                let age = today.getFullYear() - birth.getFullYear();
-                if (today.getMonth() < birth.getMonth() || (today.getMonth() === birth.getMonth() && today.getDate() < birth.getDate())) age--;
-                isValid = age >= 18;
+                const age = calculateAge(element.value);
+                isValid = age >= 15;
             }
 
             const existingMsg = element.parentNode.querySelector('.unique-err-msg');
             if(existingMsg) existingMsg.remove();
+
+            if (type === 'dob' && element.value && !isValid) {
+                const ageErr = document.createElement('div');
+                ageErr.className = 'unique-err-msg';
+                ageErr.style.color = 'var(--red-500)';
+                ageErr.style.fontSize = '12px';
+                ageErr.style.marginTop = '6px';
+                ageErr.style.fontWeight = '600';
+                ageErr.innerText = 'You must be at least 15 years old to sign up.';
+                element.parentNode.appendChild(ageErr);
+            }
 
             if (isValid && (type === 'username' || type === 'email')) {
                 // Debounce API calls
@@ -1225,8 +1251,8 @@
                     validationTimeout[type] = setTimeout(async () => {
                         try {
                             const payload = {};
-                            if (type === 'username') payload.username = element.value;
-                            if (type === 'email') payload.email = element.value;
+                            if (type === 'username') payload.username = element.value.replace(/^@+/, '').trim().toLowerCase();
+                            if (type === 'email') payload.email = element.value.trim().toLowerCase();
                             
                             const res = await fetch(getBasePath() + '/api/check-availability', {
                                 method: 'POST',
@@ -1252,7 +1278,7 @@
                         
                         applyValidationUI(element, isValid);
                         resolve(isValid);
-                    }, 500); // 500ms debounce
+                    }, 350);
                 });
             } else {
                 applyValidationUI(element, isValid);
@@ -1512,14 +1538,14 @@
         async function goToStep2() {
             const btn = document.querySelector('#signup-1 button.btn-primary');
             const name  = (document.getElementById('reg-name')?.value  || '').trim();
-            const username = (document.getElementById('reg-username')?.value || '').trim().toLowerCase();
+            const username = (document.getElementById('reg-username')?.value || '').replace(/^@+/, '').trim().toLowerCase();
             const email = (document.getElementById('reg-email')?.value || '').trim().toLowerCase();
             const phone = normalizeBdPhone(document.getElementById('reg-phone')?.value || '');
             const phoneInput = document.getElementById('reg-phone');
             if (phoneInput && phoneInput.value !== phone) phoneInput.value = phone;
 
             if (!name || name.length < 3)  { showToast('Please enter your full name (min 3 characters).'); return; }
-            if (!username || username.length < 3) { showToast('Please enter a username (min 3 characters).'); return; }
+            if (!username || username.length < 3 || !/^[a-z0-9._-]+$/.test(username)) { showToast('Username must be at least 3 characters (letters, numbers, ., _, - only).'); return; }
             if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showToast('Please enter a valid email address.'); return; }
             if (!phone || phone.length !== 10) { showToast('Please enter a valid 10-digit mobile number (e.g. 1712345678).'); return; }
 
@@ -1535,15 +1561,19 @@
                     body: JSON.stringify({ email, username, phone: '+880' + phone })
                 });
                 const data = await res.json();
-                
-                if (!data.success) {
-                    showToast(data.message);
+
+                if (!res.ok || !data.success) {
+                    showToast(data.message || 'This email, username, or mobile number is already taken.');
                     btn.innerText = originalText;
                     btn.disabled = false;
                     return;
                 }
             } catch (e) {
                 console.error(e);
+                showToast('Unable to verify email and username availability. Please try again.');
+                btn.innerText = originalText;
+                btn.disabled = false;
+                return;
             }
 
             btn.innerText = originalText;
@@ -1558,6 +1588,10 @@
             const dist  = document.getElementById('reg-dist')?.value || null;
 
             if (!dob) { showToast('Please enter your Date of Birth.'); return; }
+            if (calculateAge(dob) < 15) {
+                showToast('You must be at least 15 years old to sign up.');
+                return;
+            }
             if (!gender) { showToast('Please select your Gender.'); return; }
             if (!div) { showToast('Please select your Division.'); return; }
             if (!dist) { showToast('Please select your District.'); return; }
@@ -1571,7 +1605,7 @@
             if (!btn || btn.classList.contains('loading')) return;
 
             const name  = (document.getElementById('reg-name')?.value  || '').trim();
-            const username = (document.getElementById('reg-username')?.value || '').trim().toLowerCase();
+            const username = (document.getElementById('reg-username')?.value || '').replace(/^@+/, '').trim().toLowerCase();
             const email = (document.getElementById('reg-email')?.value || '').trim().toLowerCase();
             const phone = normalizeBdPhone(document.getElementById('reg-phone')?.value || '');
             const pass  = document.getElementById('reg-pass')?.value  || '';
@@ -1594,9 +1628,10 @@
 
             // Client-side validation
             if (!name || name.length < 3)  { showRegisterError('Please enter your full name (min 3 characters).'); return; }
-            if (!username || username.length < 3) { showRegisterError('Please enter a username (min 3 characters).'); return; }
+            if (!username || username.length < 3 || !/^[a-z0-9._-]+$/.test(username)) { showRegisterError('Please enter a valid username (min 3 characters).'); return; }
             if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showRegisterError('Please enter a valid email address.'); return; }
             if (!phone || phone.length !== 10) { showRegisterError('Please enter a valid 10-digit mobile number.'); return; }
+            if (!dob || calculateAge(dob) < 15) { showRegisterError('You must be at least 15 years old to sign up.'); return; }
             if (!pass  || pass.length < 8)  { showRegisterError('Password must be at least 8 characters.'); return; }
             if (pass !== conf)              { showRegisterError('Passwords do not match.'); return; }
             if (!terms)                     { showRegisterError('You must agree to the Terms of Service.'); return; }

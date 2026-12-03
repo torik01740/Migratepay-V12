@@ -56,7 +56,7 @@ export const ProfileOverviewView = ({
     const [verifyForm, setVerifyForm] = useState({
         name: user?.name || '',
         date_of_birth: user?.date_of_birth ? String(user.date_of_birth).slice(0, 10) : '',
-        id_type: user?.id_type || 'National ID',
+        id_type: user?.id_type === 'Birth Certificate' ? 'Birth Certificate' : 'National ID',
         nid_number: user?.nid_number || '',
         note: user?.verification_note || '',
     });
@@ -121,7 +121,7 @@ export const ProfileOverviewView = ({
         setVerifyForm({
             name: user?.name || '',
             date_of_birth: user?.date_of_birth ? String(user.date_of_birth).slice(0, 10) : '',
-            id_type: user?.id_type || 'National ID',
+            id_type: user?.id_type === 'Birth Certificate' ? 'Birth Certificate' : 'National ID',
             nid_number: user?.nid_number || '',
             note: user?.verification_note || '',
         });
@@ -796,7 +796,7 @@ export const ProfileOverviewView = ({
                                     variant="ghost"
                                     color="whiteAlpha.800"
                                     _hover={{ bg: 'whiteAlpha.150', color: 'white' }}
-                                    onClick={() => onNavigate('ProfileSecurity')}
+                                    onClick={() => onNavigate('Security')}
                                 >
                                     Manage Password, Email, Phone & 2FA →
                                 </Button>
@@ -892,8 +892,7 @@ export const ProfileOverviewView = ({
                                             }}
                                         >
                                             <option value="National ID">National ID (NID)</option>
-                                            <option value="Passport">Passport</option>
-                                            <option value="Driving License">Driving License</option>
+                                            <option value="Birth Certificate">Birth Certificate</option>
                                         </select>
                                     </Box>
                                 </Grid>

@@ -25,6 +25,8 @@ import {
     BellIcon,
     MenuIcon,
     ChevronDownIcon,
+    ShieldIcon,
+    ChevronRightIcon,
 } from '../common/Icons';
 
 export const Sidebar = ({
@@ -37,7 +39,7 @@ export const Sidebar = ({
 }) => {
     const { user, logout } = useAuth();
     const [connectUnread, setConnectUnread] = useState(0);
-    const isProfileNav = ['Profile', 'ProfilePublic', 'ProfileEdit', 'ProfileSecurity', 'WithdrawalMethods'].includes(activeNav);
+    const isProfileNav = ['Profile', 'ProfilePublic', 'ProfileEdit', 'WithdrawalMethods'].includes(activeNav);
     const [profileMenuOpen, setProfileMenuOpen] = useState(isProfileNav);
 
     useEffect(() => {
@@ -80,7 +82,7 @@ export const Sidebar = ({
 
     const userNavItems = [
         { id: 'Dashboard', label: 'Command Center', icon: DashboardIcon },
-        { id: 'Deals', label: 'Escrow Deals', icon: DealsIcon, badge: 'Active' },
+        { id: 'Deals', label: 'MigratePay Deals', icon: DealsIcon, badge: 'Active' },
         { id: 'CreateDeal', label: 'Initiate New', icon: PlusIcon },
         { id: 'Deposit', label: 'Add Balance', icon: DepositIcon },
         { id: 'Withdraw', label: 'Withdraw Funds', icon: WithdrawalIcon },
@@ -93,58 +95,89 @@ export const Sidebar = ({
             children: [
                 { id: 'Profile', label: 'Overview' },
                 { id: 'ProfileEdit', label: 'Edit Profile' },
-                { id: 'ProfileSecurity', label: 'Security Settings' },
                 { id: 'WithdrawalMethods', label: 'Withdrawal Methods' },
             ],
         },
         { id: 'Support', label: 'Support Tickets', icon: SupportIcon },
-        { id: 'Security', label: 'Ironclad Security', icon: SecurityIcon },
+        { id: 'Security', label: 'Privacy & Security', icon: SecurityIcon },
     ];
 
-    const adminNavItems = [
-        // Operations
-        { id: 'Dashboard', label: 'Control Tower', icon: DashboardIcon },
-        { id: 'Users', label: 'User Directory', icon: UsersIcon },
-        { id: 'Deposits', label: 'Deposit Requests', icon: DepositIcon, badge: 'Review' },
-        { id: 'Withdrawals', label: 'Withdrawal Approvals', icon: WithdrawalIcon },
-        { id: 'Deals', label: 'Disputes & Deals', icon: DealsIcon },
-        { id: 'ConnectOversight', label: 'Connect Oversight', icon: ChatIcon },
-        { id: 'Gateways', label: 'Payment Vault', icon: GatewaysIcon },
-        { id: 'Charges', label: 'Commission Tiers', icon: WalletIcon },
-        { id: 'Support', label: 'Support Queue', icon: SupportIcon },
-        { id: 'Reports', label: 'Dispute Reports', icon: ActivityIcon },
-        { id: 'Analytics', label: 'System Analytics', icon: AnalyticsIcon },
-        // Content & Marketing
-        { id: 'Categories', label: 'Deal Categories', icon: PlusIcon },
-        { id: 'Coupons', label: 'Fee Coupons', icon: WalletIcon },
-        { id: 'Banners', label: 'Notice Banners', icon: ExternalLinkIcon },
-        { id: 'ManagePages', label: 'CMS Static Pages', icon: DealsIcon },
-        { id: 'Blog', label: 'Blog Engine', icon: ChatIcon },
-        { id: 'Media', label: 'Media Vault', icon: ExternalLinkIcon },
-        // Intelligence & Administration
-        { id: 'AiLiveChat', label: 'AI Support Assistant', icon: ChatIcon },
-        { id: 'ProjectSubmissions', label: 'Project Submissions', icon: DealsIcon },
-        { id: 'Announcements', label: 'Broadcast Alerts', icon: BellIcon },
-        { id: 'SiteSettings', label: 'Platform Branding', icon: SettingsIcon },
-        { id: 'StaffSettings', label: 'Staff Privileges', icon: UsersIcon },
-        { id: 'Menus', label: 'Navigation Menus', icon: MenuIcon },
-        { id: 'Backup', label: 'Database Backup', icon: SecurityIcon },
-        { id: 'Reviews', label: 'Review Moderation', icon: UsersIcon },
-        { id: 'KnowledgeBase', label: 'Knowledge Base', icon: SupportIcon },
-        { id: 'Ledger', label: 'Master Ledger Audit', icon: ActivityIcon },
-        { id: 'Security', label: 'Security Policies', icon: SecurityIcon },
-        { id: 'Alerts', label: 'Operational Alerts', icon: ActivityIcon, badge: 'Alerts' },
+    const adminNavSections = [
+        {
+            title: 'Core Operations',
+            items: [
+                { id: 'Dashboard', label: 'Control Tower', icon: DashboardIcon },
+                { id: 'ProjectSubmissions', label: 'Project Submissions', icon: DealsIcon },
+                { id: 'ConnectOversight', label: 'Connect Oversight', icon: ChatIcon },
+            ],
+        },
+        {
+            title: 'Content Engine',
+            items: [
+                { id: 'Blog', label: 'Blog Engine', icon: ChatIcon },
+                { id: 'Categories', label: 'Deal Categories', icon: PlusIcon },
+                { id: 'Media', label: 'Media Vault', icon: ExternalLinkIcon },
+                { id: 'Reviews', label: 'Review Moderation', icon: UsersIcon },
+            ],
+        },
+        {
+            title: 'Promotion & Marketing',
+            items: [
+                { id: 'Banners', label: 'Notice Banners', icon: ExternalLinkIcon },
+                { id: 'Coupons', label: 'Fee Coupons', icon: WalletIcon },
+                { id: 'Announcements', label: 'Broadcast Alerts', icon: BellIcon },
+            ],
+        },
+        {
+            title: 'Financial Control',
+            items: [
+                { id: 'Deposits', label: 'Deposit Requests', icon: DepositIcon, badge: 'Review' },
+                { id: 'Withdrawals', label: 'Withdrawal Approvals', icon: WithdrawalIcon },
+                { id: 'Gateways', label: 'Payment Vault', icon: GatewaysIcon },
+                { id: 'Charges', label: 'Commission Tiers', icon: WalletIcon },
+                { id: 'Ledger', label: 'Master Ledger Audit', icon: ActivityIcon },
+                { id: 'Analytics', label: 'System Analytics', icon: AnalyticsIcon },
+            ],
+        },
+        {
+            title: 'Users & Support',
+            items: [
+                { id: 'Users', label: 'User Directory', icon: UsersIcon },
+                { id: 'Deals', label: 'Disputes & Deals', icon: DealsIcon },
+                { id: 'Support', label: 'Support Queue', icon: SupportIcon },
+                { id: 'KnowledgeBase', label: 'Knowledge Base', icon: SupportIcon },
+                { id: 'Reports', label: 'Dispute Reports', icon: ActivityIcon },
+                { id: 'AiLiveChat', label: 'AI Support Assistant', icon: ChatIcon },
+            ],
+        },
+        {
+            title: 'Settings',
+            items: [
+                { id: 'StaffSettings', label: 'Staff Privileges', icon: UsersIcon },
+                { id: 'SiteSettings', label: 'Platform Branding', icon: SettingsIcon },
+                { id: 'Menus', label: 'Navigation Menus', icon: MenuIcon },
+                { id: 'Security', label: 'Security Policies', icon: SecurityIcon },
+                { id: 'Backup', label: 'Database Backup', icon: SecurityIcon },
+            ],
+        },
     ];
 
-    const navItems = portal === 'admin' ? adminNavItems : userNavItems;
+    const navSections = portal === 'admin'
+        ? adminNavSections
+        : [{ title: 'Escrow Operations', items: userNavItems }];
+
+    const verificationStatus = String(user?.verification_status || 'NOT_VERIFIED').toUpperCase();
+    const isVerified = verificationStatus === 'VERIFIED';
+    const isPendingKyc = verificationStatus === 'PENDING';
+    const hasTwoFactor = Boolean(user?.has_two_factor || user?.two_factor_confirmed_at);
 
     const sidebarContent = (
         <Flex
             direction="column"
             h="100%"
-            bg="#0A1128"
+            bg={portal === 'user' ? 'linear-gradient(180deg, #071330 0%, #09173B 58%, #061028 100%)' : '#0A1128'}
             color="white"
-            w={isMobile ? '100%' : '260px'}
+            w={isMobile ? '100%' : '264px'}
             p={4}
             justify="space-between"
             borderRightWidth="1px"
@@ -152,36 +185,41 @@ export const Sidebar = ({
         >
             <Box display="flex" flexDirection="column" flex={1} overflow="hidden">
                 {/* Brand Header */}
-                <Flex align="center" justify="space-between" mb={4} px={2} pt={2} flexShrink={0}>
-                    <HStack gap={3}>
+                <Flex align="center" justify="space-between" mb={portal === 'user' ? 3 : 4} px={1} pt={1} flexShrink={0}>
+                    <HStack gap={2.5}>
                         <Flex
-                            w={9}
-                            h={9}
-                            bg="#1769FF"
-                            borderRadius="lg"
+                            w={10}
+                            h={10}
+                            borderRadius="xl"
                             align="center"
                             justify="center"
-                            fontWeight="900"
-                            fontSize="lg"
-                            shadow="sm"
+                            bg="linear-gradient(135deg, #1769FF 0%, #10B981 100%)"
+                            shadow="0 6px 16px rgba(23, 105, 255, 0.35)"
+                            overflow="hidden"
+                            flexShrink={0}
                         >
-                            M
+                            <img
+                                src="/assets/images/Migratepay logo.png"
+                                alt="MigratePay"
+                                style={{ width: '100%', height: '100%', objectFit: 'contain', padding: '5px', background: 'rgba(255,255,255,0.95)' }}
+                                onError={(e) => {
+                                    e.currentTarget.style.display = 'none';
+                                }}
+                            />
                         </Flex>
                         <Box>
-                            <Text fontSize="md" fontWeight="800" letterSpacing="-0.02em" lineHeight="1.1">
+                            <Text fontSize="md" fontWeight="800" letterSpacing="-0.02em" lineHeight="1.15" color="white">
                                 MigratePay
                             </Text>
-                            <Badge
-                                bg={portal === 'admin' ? '#DC2626' : '#10B981'}
-                                color="white"
-                                fontSize="2xs"
-                                px={1.5}
-                                py={0}
-                                borderRadius="sm"
-                                mt={1}
-                            >
-                                {portal === 'admin' ? 'ADMIN TOWER' : 'ESCROW SECURED'}
-                            </Badge>
+                            {portal === 'admin' ? (
+                                <Badge bg="#DC2626" color="white" fontSize="2xs" px={1.5} py={0} borderRadius="sm" mt={1}>
+                                    ADMIN TOWER
+                                </Badge>
+                            ) : (
+                                <Text fontSize="2xs" color="whiteAlpha.700" fontWeight="500" mt={0.5}>
+                                    Secure. Trade. Grow.
+                                </Text>
+                            )}
                         </Box>
                     </HStack>
                     {isMobile && onClose && (
@@ -199,6 +237,48 @@ export const Sidebar = ({
                     )}
                 </Flex>
 
+                {/* Verification Status Pill (User Portal) */}
+                {portal === 'user' && (
+                    <Flex
+                        as="button"
+                        align="center"
+                        justify="space-between"
+                        px={3}
+                        py={2}
+                        mb={3.5}
+                        borderRadius="xl"
+                        bg="rgba(255, 255, 255, 0.06)"
+                        borderWidth="1px"
+                        borderColor={isVerified ? 'rgba(16, 185, 129, 0.35)' : isPendingKyc ? 'rgba(245, 158, 11, 0.35)' : 'rgba(248, 113, 113, 0.35)'}
+                        cursor="pointer"
+                        transition="all 0.15s ease"
+                        _hover={{ bg: 'rgba(255, 255, 255, 0.11)' }}
+                        onClick={() => {
+                            if (onNavSelect) onNavSelect('Profile');
+                            if (isMobile && onClose) onClose();
+                        }}
+                        flexShrink={0}
+                    >
+                        <HStack gap={2} minW={0}>
+                            <Flex
+                                w={5}
+                                h={5}
+                                borderRadius="full"
+                                bg={isVerified ? '#10B981' : isPendingKyc ? '#F59E0B' : '#EF4444'}
+                                align="center"
+                                justify="center"
+                                flexShrink={0}
+                            >
+                                <ShieldIcon size={11} color="#FFFFFF" />
+                            </Flex>
+                            <Text fontSize="xs" fontWeight="700" color="white" truncate>
+                                {isVerified ? 'Verified Counterparty' : isPendingKyc ? 'KYC Pending Review' : 'Unverified Account'}
+                            </Text>
+                        </HStack>
+                        <ChevronDownIcon size={13} color="#94A3B8" style={{ transform: 'rotate(-90deg)', flexShrink: 0 }} />
+                    </Flex>
+                )}
+
                 {/* Navigation Menu */}
                 <VStack
                     gap={1}
@@ -211,11 +291,22 @@ export const Sidebar = ({
                         '&::-webkit-scrollbar-thumb': { background: 'rgba(255,255,255,0.2)', borderRadius: '4px' },
                     }}
                 >
-                    <Text fontSize="2xs" fontWeight="700" color="whiteAlpha.500" textTransform="uppercase" px={3} py={1} letterSpacing="0.08em">
-                        {portal === 'admin' ? 'Management Core' : 'Escrow Operations'}
-                    </Text>
+                    {navSections.map((section, sectionIdx) => (
+                        <VStack key={section.title} gap={1} align="stretch">
+                            <Text
+                                fontSize="2xs"
+                                fontWeight="700"
+                                color="whiteAlpha.500"
+                                textTransform="uppercase"
+                                px={3}
+                                pt={sectionIdx === 0 ? 1 : 3.5}
+                                pb={1}
+                                letterSpacing="0.08em"
+                            >
+                                {section.title}
+                            </Text>
 
-                    {navItems.map((item) => {
+                            {section.items.map((item) => {
                         const Icon = item.icon;
                         const hasChildren = Array.isArray(item.children) && item.children.length > 0;
                         const isChildActive = hasChildren && (item.children.some((c) => c.id === activeNav) || (item.id === 'Profile' && isProfileNav));
@@ -318,18 +409,19 @@ export const Sidebar = ({
                                 justify="space-between"
                                 px={3}
                                 py={2.5}
-                                borderRadius="lg"
+                                borderRadius="xl"
                                 cursor="pointer"
-                                transition="all 0.15s ease-in-out"
-                                bg={isActive ? '#1769FF' : 'transparent'}
+                                transition="all 0.16s ease-in-out"
+                                bg={isActive ? 'linear-gradient(90deg, #1769FF 0%, #2563EB 100%)' : 'transparent'}
                                 color={isActive ? 'white' : 'whiteAlpha.800'}
                                 fontWeight={isActive ? '700' : '500'}
                                 fontSize="sm"
                                 textAlign="left"
                                 w="100%"
                                 border="none"
+                                boxShadow={isActive ? '0 8px 18px rgba(23, 105, 255, 0.35)' : 'none'}
                                 _hover={{
-                                    bg: isActive ? '#1769FF' : 'whiteAlpha.100',
+                                    bg: isActive ? 'linear-gradient(90deg, #1769FF 0%, #2563EB 100%)' : 'whiteAlpha.100',
                                     color: 'white',
                                 }}
                                 onClick={() => {
@@ -343,70 +435,135 @@ export const Sidebar = ({
                                 </HStack>
                                 {item.badge && (
                                     <Badge
-                                        bg={isActive ? 'white' : 'whiteAlpha.200'}
-                                        color={isActive ? '#1769FF' : 'whiteAlpha.900'}
+                                        bg={item.badge === 'Active' ? (isActive ? 'white' : '#10B981') : (isActive ? 'white' : 'whiteAlpha.200')}
+                                        color={isActive ? '#1769FF' : 'white'}
                                         fontSize="2xs"
-                                        px={1.5}
-                                        borderRadius="md"
+                                        fontWeight="700"
+                                        px={2}
+                                        py={0.5}
+                                        borderRadius="full"
                                     >
                                         {item.badge}
                                     </Badge>
                                 )}
                             </Flex>
                         );
-                    })}
+                            })}
+                        </VStack>
+                    ))}
                 </VStack>
             </Box>
 
-            {/* Bottom Section: User Profile & Quick Actions */}
-            <Box pt={4} borderTopWidth="1px" borderColor="whiteAlpha.100">
-                <Flex
-                    align="center"
-                    gap={3}
-                    p={2}
-                    borderRadius="lg"
-                    bg="whiteAlpha.50"
-                    mb={3}
-                >
-                    <UserAvatar
-                        name={user?.display_name || user?.name || user?.username || 'User'}
-                        src={user?.profile_photo ? (user.profile_photo.startsWith('http') || user.profile_photo.startsWith('/') ? user.profile_photo : `/${user.profile_photo}`) : undefined}
-                        size="sm"
-                        isVerified={user?.verification_status === 'VERIFIED'}
-                    />
-                    <Box flex={1} overflow="hidden">
-                        <Text fontSize="xs" fontWeight="700" color="white" truncate>
-                            {user?.name || user?.username || 'Authenticated'}
-                        </Text>
-                        <Text fontSize="2xs" color="whiteAlpha.600" truncate>
-                            {user?.email || 'user@migratepay.com'}
-                        </Text>
+            {/* Bottom Section: Account Compliance Card & Quick Actions */}
+            <Box pt={3} borderTopWidth="1px" borderColor="whiteAlpha.100" flexShrink={0}>
+                {portal === 'user' ? (
+                    <Box
+                        as="button"
+                        w="100%"
+                        textAlign="left"
+                        p={3}
+                        mb={3}
+                        borderRadius="xl"
+                        bg="linear-gradient(135deg, rgba(16, 185, 129, 0.22) 0%, rgba(4, 120, 87, 0.35) 100%)"
+                        borderWidth="1px"
+                        borderColor="rgba(16, 185, 129, 0.35)"
+                        cursor="pointer"
+                        transition="all 0.16s ease"
+                        _hover={{ bg: 'linear-gradient(135deg, rgba(16, 185, 129, 0.3) 0%, rgba(4, 120, 87, 0.45) 100%)' }}
+                        onClick={() => {
+                            if (onNavSelect) onNavSelect('Security');
+                            if (isMobile && onClose) onClose();
+                        }}
+                    >
+                        <HStack gap={2.5} align="flex-start">
+                            <Flex
+                                w={8}
+                                h={8}
+                                borderRadius="lg"
+                                bg="#10B981"
+                                align="center"
+                                justify="center"
+                                flexShrink={0}
+                                boxShadow="0 4px 12px rgba(16, 185, 129, 0.35)"
+                            >
+                                <ShieldIcon size={16} color="#FFFFFF" />
+                            </Flex>
+                            <Box minW={0}>
+                                <Text fontSize="xs" fontWeight="800" color="white" lineHeight="1.2">
+                                    {isVerified ? 'Your Account is Secure' : 'Verify Your Account'}
+                                </Text>
+                                <Text fontSize="2xs" color="whiteAlpha.800" mt={0.5} lineHeight="1.3">
+                                    {hasTwoFactor ? 'Protected with KYC & 2FA' : 'Protected with bank-grade security'}
+                                </Text>
+                            </Box>
+                        </HStack>
                     </Box>
-                </Flex>
+                ) : (
+                    <Flex
+                        align="center"
+                        gap={3}
+                        p={2}
+                        borderRadius="lg"
+                        bg="whiteAlpha.50"
+                        mb={3}
+                    >
+                        <UserAvatar
+                            name={user?.display_name || user?.name || user?.username || 'Admin'}
+                            src={user?.profile_photo ? (user.profile_photo.startsWith('http') || user.profile_photo.startsWith('/') ? user.profile_photo : `/${user.profile_photo}`) : undefined}
+                            size="sm"
+                            isVerified={isVerified}
+                        />
+                        <Box flex={1} overflow="hidden">
+                            <Text fontSize="xs" fontWeight="700" color="white" truncate>
+                                {user?.name || user?.username || 'Administrator'}
+                            </Text>
+                            <Text fontSize="2xs" color="whiteAlpha.600" truncate>
+                                {user?.email || 'admin@migratepay.com'}
+                            </Text>
+                        </Box>
+                    </Flex>
+                )}
 
-                <HStack gap={2}>
+                <HStack gap={1} justify="space-between">
                     <Button
                         as="a"
                         href="/"
                         size="xs"
                         variant="ghost"
                         color="whiteAlpha.700"
-                        _hover={{ bg: 'whiteAlpha.200', color: 'white' }}
-                        flex={1}
+                        _hover={{ bg: 'whiteAlpha.150', color: 'white' }}
+                        px={2}
                         borderRadius="md"
                     >
-                        <ExternalLinkIcon size={14} style={{ marginRight: '6px' }} />
+                        <ExternalLinkIcon size={13} style={{ marginRight: '5px' }} />
                         Main Site
                     </Button>
+                    {portal === 'user' && (
+                        <Button
+                            size="xs"
+                            variant="ghost"
+                            color="whiteAlpha.700"
+                            _hover={{ bg: 'whiteAlpha.150', color: 'white' }}
+                            px={2}
+                            borderRadius="md"
+                            onClick={() => {
+                                if (onNavSelect) onNavSelect('Support');
+                                if (isMobile && onClose) onClose();
+                            }}
+                        >
+                            Help
+                        </Button>
+                    )}
                     <Button
                         size="xs"
                         variant="ghost"
                         color="red.300"
                         _hover={{ bg: 'red.900', color: 'red.100' }}
                         onClick={logout}
+                        px={2}
                         borderRadius="md"
                     >
-                        <LogoutIcon size={14} style={{ marginRight: '4px' }} />
+                        <LogoutIcon size={13} style={{ marginRight: '4px' }} />
                         Logout
                     </Button>
                 </HStack>
@@ -430,6 +587,7 @@ export const Sidebar = ({
                 <Box
                     w="280px"
                     h="100%"
+                    data-testid="mobile-sidebar-drawer"
                     onClick={(e) => e.stopPropagation()}
                 >
                     {sidebarContent}

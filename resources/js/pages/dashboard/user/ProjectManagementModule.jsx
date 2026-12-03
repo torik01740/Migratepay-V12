@@ -284,7 +284,7 @@ export const ProjectManagementModule = ({ onNavigate }) => {
     return (
         <Box>
             <PageHeader
-                title="Escrow Deals Workspace"
+                title="MigratePay Deals Workspace"
                 subtitle="Track milestones, inspect deliverables, release payments, and resolve disputes."
                 actions={
                     <Button
@@ -296,7 +296,7 @@ export const ProjectManagementModule = ({ onNavigate }) => {
                         onClick={() => onNavigate?.('CreateDeal')}
                     >
                         <PlusIcon size={16} style={{ marginRight: '6px' }} />
-                        New Escrow Deal
+                        New MigratePay Deal
                     </Button>
                 }
             />
@@ -333,9 +333,9 @@ export const ProjectManagementModule = ({ onNavigate }) => {
             ) : deals.length === 0 ? (
                 <EmptyState
                     icon={DealsIcon}
-                    title="No escrow agreements found"
-                    description="You have not participated in any escrow deals yet. Initiate a new agreement to safely transact."
-                    actionLabel="Initiate Escrow Deal"
+                    title="No MigratePay agreements found"
+                    description="You have not participated in any MigratePay deals yet. Initiate a new agreement to safely transact."
+                    actionLabel="Initiate MigratePay Deal"
                     onAction={() => onNavigate?.('CreateDeal')}
                     minH="320px"
                 />

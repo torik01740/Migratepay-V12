@@ -584,10 +584,15 @@
                     <div class="about-header-icon">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
                     </div>
-                    <h3>About / Professional Bio</h3>
+                    <h3>About {{ $user->display_name ?: $user->name }}</h3>
                 </div>
+                @if(!empty($user->headline))
+                    <div style="font-size: 14px; font-weight: 800; color: #0052FF; margin-bottom: 8px;">
+                        {{ $user->headline }}
+                    </div>
+                @endif
                 <p class="about-bio-text">
-                    {{ $user->bio ?: 'Verified member of the Migratepay community.' }}
+                    {{ $user->bio ?: 'No professional description added yet.' }}
                 </p>
                 
                 <div class="about-section">
@@ -596,8 +601,8 @@
                         Marketplace Skills
                     </div>
                     <div class="about-s-content">
-                        @if($user->skills && count($user->skills) > 0)
-                            {{ implode(', ', array_filter($user->skills)) }}
+                        @if($user->skills && count((array)$user->skills) > 0)
+                            {{ implode(', ', array_filter(array_map(fn($s) => is_array($s) ? ($s['name'] ?? '') : (string)$s, (array)$user->skills))) }}
                         @else
                             Not specified
                         @endif
@@ -610,8 +615,11 @@
                         Languages
                     </div>
                     <div class="about-s-content">
-                        @if($user->languages && count($user->languages) > 0 && array_filter($user->languages))
-                            {{ implode(', ', array_filter($user->languages)) }}
+                        @php
+                            $langs = array_filter(array_map(fn($l) => is_array($l) ? trim(($l['name'] ?? '') . (!empty($l['proficiency']) ? ' (' . $l['proficiency'] . ')' : '')) : trim((string)$l), (array)($user->languages ?? [])));
+                        @endphp
+                        @if(count($langs) > 0)
+                            {{ implode(', ', $langs) }}
                         @else
                             Not specified
                         @endif
@@ -624,13 +632,17 @@
                         Education & Certifications
                     </div>
                     <div class="about-s-content">
-                        @if($user->education && count($user->education) > 0 && array_filter($user->education))
-                            <div style="margin-bottom:4px;">{{ implode(', ', array_filter($user->education)) }}</div>
+                        @php
+                            $edus = array_filter(array_map(fn($e) => is_array($e) ? trim(($e['degree'] ?? '') . (!empty($e['institution']) ? ' — ' . $e['institution'] : '')) : trim((string)$e), (array)($user->education ?? [])));
+                            $certs = array_filter(array_map(fn($c) => is_array($c) ? trim(($c['title'] ?? '') . (!empty($c['issuer']) ? ' (' . $c['issuer'] . ')' : '')) : trim((string)$c), (array)($user->certifications ?? [])));
+                        @endphp
+                        @if(count($edus) > 0)
+                            <div style="margin-bottom:4px;">{{ implode(', ', $edus) }}</div>
                         @endif
-                        @if($user->certifications && count((array)$user->certifications) > 0 && array_filter((array)$user->certifications))
-                            <div>{{ implode(', ', array_filter((array)$user->certifications)) }}</div>
+                        @if(count($certs) > 0)
+                            <div>{{ implode(', ', $certs) }}</div>
                         @endif
-                        @if((!$user->education || count(array_filter($user->education)) == 0) && (!$user->certifications || count(array_filter((array)$user->certifications)) == 0))
+                        @if(count($edus) === 0 && count($certs) === 0)
                             Not specified
                         @endif
                     </div>
@@ -642,9 +654,24 @@
                         Professional Links
                     </div>
                     <div class="about-s-content">
-                        @if($user->professional_links && count($user->professional_links) > 0 && array_filter($user->professional_links))
-                            @foreach(array_filter($user->professional_links) as $link)
-                                <a href="{{ strpos(trim($link), 'http') === 0 ? trim($link) : 'https://'.trim($link) }}" target="_blank" style="color: #0052FF; text-decoration: none; display: block; margin-bottom: 4px;">{{ trim($link) }}</a>
+                        @php
+                            $pLinks = array_values(array_filter(array_map(function($item) {
+                                if (is_array($item) && !empty($item['url'])) {
+                                    $u = trim((string)$item['url']);
+                                    return ['platform' => $item['platform'] ?? 'Link', 'url' => preg_match('/^https?:\/\//i', $u) ? $u : 'https://' . $u];
+                                }
+                                if (is_string($item) && trim($item) !== '') {
+                                    $u = trim($item);
+                                    return ['platform' => 'Link', 'url' => preg_match('/^https?:\/\//i', $u) ? $u : 'https://' . $u];
+                                }
+                                return null;
+                            }, (array)($user->professional_links ?? []))));
+                        @endphp
+                        @if(count($pLinks) > 0)
+                            @foreach($pLinks as $link)
+                                <a href="{{ $link['url'] }}" target="_blank" rel="noopener noreferrer" style="color: #0052FF; text-decoration: none; display: block; margin-bottom: 4px;">
+                                    {{ $link['platform'] }}: {{ $link['url'] }}
+                                </a>
                             @endforeach
                         @else
                             Not specified

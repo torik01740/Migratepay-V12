@@ -37,6 +37,9 @@ class ProfileController extends Controller
         if ($request->has('idType') && !$request->has('id_type')) {
             $request->merge(['id_type' => $request->input('idType')]);
         }
+        if ($request->input('id_type') === 'National ID (NID)') {
+            $request->merge(['id_type' => 'National ID']);
+        }
         if ($request->has('nid') && !$request->has('nid_number')) {
             $request->merge(['nid_number' => $request->input('nid')]);
         }
@@ -48,7 +51,7 @@ class ProfileController extends Controller
             'phone'                => ['nullable', 'string', 'max:50', Rule::unique('users', 'phone')->ignore($user->id)],
             'date_of_birth'        => 'nullable|date|before:today',
             'gender'               => 'nullable|string|max:50',
-            'id_type'              => 'nullable|string|max:50',
+            'id_type'              => 'nullable|string|in:National ID,Birth Certificate',
             'nid_number'           => 'nullable|string|max:100',
             'headline'             => 'nullable|string|max:255',
             'country'              => 'nullable|string|max:100',

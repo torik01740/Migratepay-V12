@@ -12,9 +12,9 @@ export const DashboardLayout = ({
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
     return (
-        <Flex minH="100vh" bg="#F8FAFC" position="relative">
+        <Flex minH="100vh" bg="#F5F7FC" position="relative">
             {/* Desktop Sidebar */}
-            <Box display={{ base: 'none', md: 'block' }}>
+            <Box display={{ base: 'none', lg: 'block' }}>
                 <Sidebar
                     portal={portal}
                     activeNav={activeNav}
@@ -34,7 +34,7 @@ export const DashboardLayout = ({
             />
 
             {/* Main Application Area */}
-            <Flex direction="column" flex="1" minW={0} overflow="hidden">
+            <Flex direction="column" flex="1" minW={0} overflowX="hidden">
                 <Topbar
                     portal={portal}
                     activeNav={activeNav}

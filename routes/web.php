@@ -3,8 +3,10 @@
 use App\Http\Controllers\Admin\AiAdminController;
 use App\Http\Controllers\Admin\AnalyticsController;
 use App\Http\Controllers\Admin\BannerController;
+use App\Http\Controllers\Admin\CommissionController;
 use App\Http\Controllers\Admin\ConnectAdminController;
 use App\Http\Controllers\Admin\KnowledgeBaseController;
+use App\Http\Controllers\Admin\MediaController;
 use App\Http\Controllers\Admin\SecurityPolicyController;
 use App\Http\Controllers\AiSupportController;
 use App\Http\Controllers\AuthController;
@@ -23,6 +25,7 @@ use App\Http\Controllers\PublicProfileController;
 use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\SupportTicketController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\LedgerController;
 use App\Http\Controllers\WithdrawalController;
 use Illuminate\Support\Facades\Route;
 
@@ -49,6 +52,8 @@ Route::get('/faq', fn () => view('pages.faq'))->name('faq');
 Route::get('/our-teams', fn () => view('pages.team'))->name('team');
 Route::get('/documents', fn () => view('pages.documents'))->name('documents');
 Route::get('/blog', fn () => view('pages.blog'))->name('blog');
+Route::get('/blog/{slug}', [CmsBlogController::class, 'publicBlogPage'])->name('blog.show');
+Route::get('/media-vault/{uuid}', [MediaController::class, 'serveFile'])->name('media.serve');
 Route::get('/gallery', fn () => view('pages.gallery'))->name('gallery');
 Route::get('/charge-calculator', fn () => view('pages.calculator'))->name('calculator');
 Route::get('/calculator', fn () => redirect('/charge-calculator'));
@@ -159,6 +164,14 @@ Route::middleware('auth')->group(function () {
     Route::post('/api/user/mfa/confirm', [MfaController::class, 'confirm']);
     Route::post('/api/user/mfa/regenerate-recovery-codes', [MfaController::class, 'regenerateRecoveryCodes']);
     Route::post('/api/user/mfa/disable', [MfaController::class, 'disable']);
+
+    // Authoritative Financial Ledger & PDF Account Statement
+    Route::get('/api/ledger', [LedgerController::class, 'index']);
+    Route::get('/api/ledger/statement/pdf', [LedgerController::class, 'downloadPdf']);
+
+    // Command Center Dashboard Summary & Global Search
+    Route::get('/api/dashboard/summary', [LedgerController::class, 'dashboardSummary']);
+    Route::get('/api/dashboard/search', [LedgerController::class, 'globalSearch']);
 
     // Transactions History
     Route::get('/api/transactions', function () {
@@ -312,10 +325,24 @@ Route::middleware(['auth', 'admin'])->group(function () {
         // Analytics & Master Ledger
         Route::get('/reports/ledger', [AnalyticsController::class, 'getLedger']);
         Route::get('/analytics/dashboard', [AnalyticsController::class, 'getDashboardMetrics']);
+        Route::get('/analytics/control-tower', [AnalyticsController::class, 'getControlTowerData']);
+
+        // Commission Tiers & Pricing Simulation
+        Route::get('/commissions', [CommissionController::class, 'index']);
+        Route::post('/commissions', [CommissionController::class, 'update']);
+        Route::post('/commissions/simulate', [CommissionController::class, 'simulate']);
 
         // Gateways
         Route::get('/gateway-settings', [PaymentGatewayController::class, 'adminIndex']);
         Route::post('/gateway-settings/{gateway}', [PaymentGatewayController::class, 'adminUpdate']);
+
+        // Media Vault Asset Library
+        Route::get('/media', [MediaController::class, 'index']);
+        Route::post('/media/upload', [MediaController::class, 'upload']);
+        Route::put('/media/{id}', [MediaController::class, 'update']);
+        Route::post('/media/{id}/replace', [MediaController::class, 'replace']);
+        Route::post('/media/bulk', [MediaController::class, 'bulk']);
+        Route::delete('/media/{id}', [MediaController::class, 'destroy']);
 
         // CMS & Blog Management
         Route::get('/cms', [CmsBlogController::class, 'adminCmsIndex']);
@@ -323,8 +350,11 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::put('/cms/{id}', [CmsBlogController::class, 'adminCmsUpdate']);
         Route::delete('/cms/{id}', [CmsBlogController::class, 'adminCmsDestroy']);
         Route::get('/blog', [CmsBlogController::class, 'adminBlogIndex']);
+        Route::get('/blog/{id}', [CmsBlogController::class, 'adminBlogShow']);
         Route::post('/blog', [CmsBlogController::class, 'adminBlogStore']);
         Route::put('/blog/{id}', [CmsBlogController::class, 'adminBlogUpdate']);
+        Route::post('/blog/{id}/duplicate', [CmsBlogController::class, 'adminBlogDuplicate']);
+        Route::post('/blog/bulk', [CmsBlogController::class, 'adminBlogBulk']);
         Route::delete('/blog/{id}', [CmsBlogController::class, 'adminBlogDestroy']);
 
         // Security Governance & Policies

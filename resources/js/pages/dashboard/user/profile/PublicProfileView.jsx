@@ -350,14 +350,31 @@ export const PublicProfileView = ({
             {/* About / Credentials + Rating Breakdown */}
             <Grid templateColumns={{ base: '1fr', lg: '1.2fr 0.8fr' }} gap={6} alignItems="start">
                 <VStack align="stretch" gap={6}>
-                    {/* Bio */}
+                    {/* Title & Bio */}
                     <Box bg="white" borderRadius="2xl" borderWidth="1px" borderColor="gray.200" p={6}>
                         <Heading fontSize="md" fontWeight="800" color="#0A1128" mb={3}>
-                            About Counterparty
+                            About {displayName}
                         </Heading>
-                        <Text fontSize="sm" color={pubUser.bio ? 'gray.700' : 'gray.400'} lineHeight="1.7" whiteSpace="pre-line">
-                            {pubUser.bio || 'No professional bio added yet.'}
-                        </Text>
+                        {pubUser.headline && (
+                            <Box mb={3} pb={2.5} borderBottomWidth="1px" borderColor="gray.100">
+                                <Text fontSize="2xs" fontWeight="700" color="gray.500" textTransform="uppercase" letterSpacing="0.04em" mb={0.5}>
+                                    Professional Title
+                                </Text>
+                                <Text fontSize="sm" fontWeight="800" color="#1D4ED8">
+                                    {pubUser.headline}
+                                </Text>
+                            </Box>
+                        )}
+                        <Box>
+                            {pubUser.headline && (
+                                <Text fontSize="2xs" fontWeight="700" color="gray.500" textTransform="uppercase" letterSpacing="0.04em" mb={1}>
+                                    Description
+                                </Text>
+                            )}
+                            <Text fontSize="sm" color={pubUser.bio ? 'gray.700' : 'gray.400'} lineHeight="1.7" whiteSpace="pre-line">
+                                {pubUser.bio || 'No professional bio added yet.'}
+                            </Text>
+                        </Box>
                     </Box>
 
                     {/* Skills & Languages */}
@@ -531,7 +548,7 @@ export const PublicProfileView = ({
                 >
                     <Box>
                         <Heading fontSize="md" fontWeight="800" color="#0A1128">
-                            Escrow Counterparty Reviews
+                            Reviews
                         </Heading>
                         <Text fontSize="xs" color="gray.500">
                             Filter feedback based on whether {displayName} acted as Buyer or Seller in each deal.
@@ -572,10 +589,10 @@ export const PublicProfileView = ({
                                 ? 'No reviews as Buyer yet'
                                 : roleFilter === 'seller'
                                     ? 'No reviews as Seller yet'
-                                    : 'No counterparty reviews yet'}
+                                    : 'No reviews yet'}
                         </Text>
                         <Text fontSize="xs" color="gray.500">
-                            Completed escrow transactions with counterparty ratings will appear here automatically.
+                            Completed escrow transactions with ratings will appear here automatically.
                         </Text>
                     </Box>
                 ) : (

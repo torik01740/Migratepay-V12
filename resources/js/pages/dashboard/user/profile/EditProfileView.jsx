@@ -41,7 +41,7 @@ function buildInitialForm(user) {
         username: user?.username || '',
         date_of_birth: user?.date_of_birth ? String(user.date_of_birth).slice(0, 10) : '',
         gender: user?.gender || '',
-        id_type: user?.id_type || 'National ID',
+        id_type: user?.id_type === 'Birth Certificate' ? 'Birth Certificate' : 'National ID',
         nid_number: user?.nid_number || '',
         country: user?.country || '',
         city: user?.city || '',
@@ -450,8 +450,7 @@ export const EditProfileView = ({
                                     }}
                                 >
                                     <option value="National ID">National ID (NID)</option>
-                                    <option value="Passport">Passport</option>
-                                    <option value="Driving License">Driving License</option>
+                                    <option value="Birth Certificate">Birth Certificate</option>
                                 </select>
                             </Box>
                             <Box gridColumn={{ base: 'auto', md: 'span 2' }}>
@@ -461,7 +460,7 @@ export const EditProfileView = ({
                                     borderRadius="xl"
                                     value={form.nid_number}
                                     onChange={(e) => setForm({ ...form, nid_number: e.target.value })}
-                                    placeholder="Enter National ID or Passport number"
+                                    placeholder="Enter National ID or Birth Certificate number"
                                 />
                             </Box>
                         </Grid>
@@ -486,7 +485,7 @@ export const EditProfileView = ({
                                             variant="outline"
                                             borderRadius="xl"
                                             flexShrink={0}
-                                            onClick={() => handleAttemptLeave(() => onNavigate('ProfileSecurity'))}
+                                            onClick={() => handleAttemptLeave(() => onNavigate('Security'))}
                                         >
                                             Change in Security
                                         </Button>
@@ -509,7 +508,7 @@ export const EditProfileView = ({
                                             variant="outline"
                                             borderRadius="xl"
                                             flexShrink={0}
-                                            onClick={() => handleAttemptLeave(() => onNavigate('ProfileSecurity'))}
+                                            onClick={() => handleAttemptLeave(() => onNavigate('Security'))}
                                         >
                                             Verify Phone
                                         </Button>
@@ -1041,8 +1040,15 @@ export const EditProfileView = ({
                                 >
                                     <option value="LinkedIn">LinkedIn</option>
                                     <option value="GitHub">GitHub</option>
-                                    <option value="Portfolio">Portfolio</option>
+                                    <option value="Facebook">Facebook</option>
+                                    <option value="Twitter / X">Twitter / X</option>
+                                    <option value="Instagram">Instagram</option>
+                                    <option value="YouTube">YouTube</option>
+                                    <option value="Dribbble">Dribbble</option>
                                     <option value="Behance">Behance</option>
+                                    <option value="Fiverr">Fiverr</option>
+                                    <option value="Upwork">Upwork</option>
+                                    <option value="Portfolio">Portfolio</option>
                                     <option value="Website">Website</option>
                                 </select>
                                 <Input

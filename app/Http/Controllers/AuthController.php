@@ -221,43 +221,76 @@ class AuthController extends Controller
     public function register(Request $request): JsonResponse
     {
         if ($request->has('email')) {
-            $request->merge(['email' => strtolower(trim((string)$request->input('email')))]);
+            $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
         }
         if ($request->has('username')) {
-            $request->merge(['username' => strtolower(trim((string)$request->input('username')))]);
+            $username = ltrim(trim((string) $request->input('username')), '@');
+            $request->merge(['username' => strtolower($username)]);
         }
         if ($request->has('name')) {
-            $request->merge(['name' => trim((string)$request->input('name'))]);
+            $request->merge(['name' => trim((string) $request->input('name'))]);
+        }
+        if ($request->input('id_type') === 'National ID (NID)') {
+            $request->merge(['id_type' => 'National ID']);
         }
         if ($request->filled('phone')) {
-            $phone = preg_replace('/\s+/', '', trim((string)$request->input('phone')));
+            $phone = preg_replace('/\s+/', '', trim((string) $request->input('phone')));
             if (str_starts_with($phone, '+8800')) {
                 $phone = '+880' . substr($phone, 5);
             }
             $request->merge(['phone' => $phone]);
         }
 
+        $minAgeCutoff = now()->subYears(15)->toDateString();
+
         $validatedData = $request->validate([
             'name'          => 'required|string|max:255',
-            'username'      => 'required|string|max:255|unique:users',
-            'email'         => 'required|string|email|max:255|unique:users',
-            'phone'         => 'nullable|string|max:30|unique:users',
+            'username'      => 'required|string|min:3|max:100|regex:/^[a-z0-9._-]+$/|unique:users,username',
+            'email'         => 'required|string|email|max:255|unique:users,email',
+            'phone'         => 'nullable|string|max:30|unique:users,phone',
             'password'      => 'required|string|min:8|confirmed',
-            'date_of_birth' => 'nullable|date',
+            'date_of_birth' => 'required|date|before_or_equal:' . $minAgeCutoff,
+            'id_type'       => 'nullable|string|in:National ID,Birth Certificate',
             'nid_number'    => 'nullable|string|max:100',
             'division'      => 'nullable|string|max:100',
             'district'      => 'nullable|string|max:100',
             'gender'        => 'nullable|string|in:Male,Female,Other',
+        ], [
+            'email.unique'                  => 'This email address is already registered to another account.',
+            'username.unique'               => 'This username is already taken. Please choose a different username.',
+            'username.regex'                => 'Username may only contain letters, numbers, dots, underscores, and hyphens.',
+            'date_of_birth.required'        => 'Date of birth is required to register.',
+            'date_of_birth.before_or_equal' => 'You must be at least 15 years old to create an account.',
         ]);
+
+        // Universal case-insensitive guard preventing duplicate email or username across accounts
+        $normalizedEmail = strtolower(trim($validatedData['email']));
+        $normalizedUsername = strtolower(trim($validatedData['username']));
+
+        if (User::whereRaw('LOWER(email) = ?', [$normalizedEmail])->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This email address is already registered to another account.',
+                'errors'  => ['email' => ['This email address is already registered to another account.']],
+            ], 422);
+        }
+        if (User::whereRaw('LOWER(username) = ?', [$normalizedUsername])->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This username is already taken. Please choose a different username.',
+                'errors'  => ['username' => ['This username is already taken. Please choose a different username.']],
+            ], 422);
+        }
 
         $user = User::create([
             'user_id_string'      => 'USR-' . time() . rand(10, 99),
             'name'                => $validatedData['name'],
-            'username'            => strtolower(trim($validatedData['username'])),
-            'email'               => strtolower(trim($validatedData['email'])),
+            'username'            => $normalizedUsername,
+            'email'               => $normalizedEmail,
             'phone'               => $validatedData['phone'] ?? null,
             'password'            => Hash::make($validatedData['password']),
-            'date_of_birth'       => $validatedData['date_of_birth'] ?? null,
+            'date_of_birth'       => $validatedData['date_of_birth'],
+            'id_type'             => $validatedData['id_type'] ?? null,
             'nid_number'          => $validatedData['nid_number'] ?? null,
             'division'            => $validatedData['division'] ?? null,
             'district'            => $validatedData['district'] ?? null,
@@ -280,22 +313,22 @@ class AuthController extends Controller
      */
     public function checkAvailability(Request $request): JsonResponse
     {
-        $email = $request->has('email') ? strtolower(trim((string)$request->input('email'))) : null;
-        $username = $request->has('username') ? strtolower(trim((string)$request->input('username'))) : null;
-        $phone = $request->filled('phone') ? preg_replace('/\s+/', '', trim((string)$request->input('phone'))) : null;
+        $email = $request->has('email') ? strtolower(trim((string) $request->input('email'))) : null;
+        $username = $request->has('username') ? strtolower(ltrim(trim((string) $request->input('username')), '@')) : null;
+        $phone = $request->filled('phone') ? preg_replace('/\s+/', '', trim((string) $request->input('phone'))) : null;
 
         if ($phone && str_starts_with($phone, '+8800')) {
             $phone = '+880' . substr($phone, 5);
         }
 
-        if ($email && User::where('email', $email)->exists()) {
-            return response()->json(['success' => false, 'message' => 'The email has already been taken.']);
+        if ($email && User::whereRaw('LOWER(email) = ?', [$email])->exists()) {
+            return response()->json(['success' => false, 'field' => 'email', 'message' => 'This email address is already registered to another account.']);
         }
-        if ($username && User::where('username', $username)->exists()) {
-            return response()->json(['success' => false, 'message' => 'The username has already been taken.']);
+        if ($username && User::whereRaw('LOWER(username) = ?', [$username])->exists()) {
+            return response()->json(['success' => false, 'field' => 'username', 'message' => 'This username is already taken. One username per account only.']);
         }
         if ($phone && User::where('phone', $phone)->exists()) {
-            return response()->json(['success' => false, 'message' => 'The mobile number has already been registered.']);
+            return response()->json(['success' => false, 'field' => 'phone', 'message' => 'The mobile number has already been registered.']);
         }
 
         return response()->json(['success' => true]);
@@ -337,10 +370,14 @@ class AuthController extends Controller
             return response()->json(['success' => false, 'message' => 'A profile verification request is already pending review.'], 422);
         }
 
+        if ($request->input('id_type') === 'National ID (NID)') {
+            $request->merge(['id_type' => 'National ID']);
+        }
+
         $validated = $request->validate([
             'name'          => 'nullable|string|max:255',
             'date_of_birth' => 'nullable|date|before:today',
-            'id_type'       => 'nullable|string|max:50',
+            'id_type'       => 'nullable|string|in:National ID,Birth Certificate',
             'nid_number'    => 'nullable|string|max:100',
             'document_file' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:10240',
             'note'          => 'nullable|string|max:1000',

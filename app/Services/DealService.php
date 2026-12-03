@@ -7,6 +7,7 @@ use App\Models\CouponUsage;
 use App\Models\Deal;
 use App\Models\Notification;
 use App\Models\Report;
+use App\Models\SystemSetting;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -20,25 +21,69 @@ class DealService
     ) {}
 
     /**
-     * Get charge percentage tier based on amount.
+     * Authoritative default commission tiers preserving existing platform rates.
+     */
+    public function getDefaultCommissionTiers(): array
+    {
+        return [
+            ['id' => 1, 'name' => 'Tier 1', 'min_amount' => 0, 'max_amount' => 5000, 'rate' => 5.0, 'status' => 'active'],
+            ['id' => 2, 'name' => 'Tier 2', 'min_amount' => 5001, 'max_amount' => 10000, 'rate' => 4.5, 'status' => 'active'],
+            ['id' => 3, 'name' => 'Tier 3', 'min_amount' => 10001, 'max_amount' => 15000, 'rate' => 4.0, 'status' => 'active'],
+            ['id' => 4, 'name' => 'Tier 4', 'min_amount' => 15001, 'max_amount' => null, 'rate' => 3.0, 'status' => 'active'],
+        ];
+    }
+
+    /**
+     * Load active commission tiers and platform pricing settings from SystemSetting cleanly.
+     */
+    public function getCommissionConfiguration(): array
+    {
+        $storedTiers = SystemSetting::get('commission.tiers');
+        $tiers = (is_array($storedTiers) && count($storedTiers) > 0)
+            ? array_values($storedTiers)
+            : $this->getDefaultCommissionTiers();
+
+        $storedSettings = SystemSetting::get('commission.settings');
+        $settings = array_merge([
+            'apply_on_platform_fee' => true,
+            'allow_tier_override'   => false,
+        ], is_array($storedSettings) ? $storedSettings : []);
+
+        return [
+            'tiers'    => $tiers,
+            'settings' => $settings,
+        ];
+    }
+
+    /**
+     * Get charge percentage tier based on amount from authoritative configured tiers.
      */
     public function getChargePercentage(string $amount): string
     {
         $amt = DecimalSafeMath::canonicalize($amount, 2);
+        $config = $this->getCommissionConfiguration();
+        $activeTiers = array_values(array_filter($config['tiers'], fn ($t) => ($t['status'] ?? 'active') === 'active'));
+        if (empty($activeTiers)) {
+            $activeTiers = $this->getDefaultCommissionTiers();
+        }
 
-        if (DecimalSafeMath::comp($amt, '1000.00') >= 0 && DecimalSafeMath::comp($amt, '5000.00') <= 0) {
-            return '5.00';
+        usort($activeTiers, fn ($a, $b) => ((float) ($a['min_amount'] ?? 0)) <=> ((float) ($b['min_amount'] ?? 0)));
+
+        foreach ($activeTiers as $tier) {
+            $min = DecimalSafeMath::canonicalize((string) ($tier['min_amount'] ?? 0), 2);
+            $max = isset($tier['max_amount']) && $tier['max_amount'] !== null && $tier['max_amount'] !== ''
+                ? DecimalSafeMath::canonicalize((string) $tier['max_amount'], 2)
+                : null;
+
+            $aboveMin = DecimalSafeMath::comp($amt, $min) >= 0;
+            $belowMax = $max === null || DecimalSafeMath::comp($amt, $max) <= 0;
+            if ($aboveMin && $belowMax) {
+                return DecimalSafeMath::canonicalize((string) ($tier['rate'] ?? 5.0), 2);
+            }
         }
-        if (DecimalSafeMath::comp($amt, '5000.00') > 0 && DecimalSafeMath::comp($amt, '10000.00') <= 0) {
-            return '4.50';
-        }
-        if (DecimalSafeMath::comp($amt, '10000.00') > 0 && DecimalSafeMath::comp($amt, '15000.00') <= 0) {
-            return '4.00';
-        }
-        if (DecimalSafeMath::comp($amt, '15000.00') > 0) {
-            return '3.00';
-        }
-        return '5.00';
+
+        $fallbackRate = $activeTiers[0]['rate'] ?? 5.0;
+        return DecimalSafeMath::canonicalize((string) $fallbackRate, 2);
     }
 
     /**
@@ -130,12 +175,22 @@ class DealService
         $buyerSettlement = DecimalSafeMath::add($cleanAmount, $buyerCharge, 2);
         $sellerSettlement = DecimalSafeMath::sub($cleanAmount, $sellerCharge, 2);
 
-        $tiers = [
-            ['range' => '৳1,000 – ৳5,000', 'charge' => '5%'],
-            ['range' => '৳5,001 – ৳10,000', 'charge' => '4.5%'],
-            ['range' => '৳10,001 – ৳15,000', 'charge' => '4%'],
-            ['range' => '৳15,001+', 'charge' => '3%'],
-        ];
+        $config = $this->getCommissionConfiguration();
+        $tiers = collect($config['tiers'])
+            ->filter(fn ($t) => ($t['status'] ?? 'active') === 'active')
+            ->values()
+            ->map(function ($t) {
+                $min = number_format((float) ($t['min_amount'] ?? 0), 0);
+                $max = isset($t['max_amount']) && $t['max_amount'] !== null && $t['max_amount'] !== ''
+                    ? '৳' . number_format((float) $t['max_amount'], 0)
+                    : null;
+                return [
+                    'name'   => $t['name'] ?? 'Tier',
+                    'range'  => $max ? "৳{$min} – {$max}" : "৳{$min}+",
+                    'charge' => rtrim(rtrim(number_format((float) ($t['rate'] ?? 0), 2), '0'), '.') . '%',
+                ];
+            })
+            ->all();
 
         return [
             'amount'            => $cleanAmount,

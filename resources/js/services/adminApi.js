@@ -185,8 +185,12 @@ export const adminApi = {
     },
 
     // 12. Blog Engine
-    async getBlogPosts() {
-        const response = await api.get('/api/admin/blog');
+    async getBlogPosts(params = {}) {
+        const response = await api.get('/api/admin/blog', { params });
+        return response.data;
+    },
+    async getBlogPost(id) {
+        const response = await api.get(`/api/admin/blog/${id}`);
         return response.data;
     },
     async saveBlogPost(payload, id = null) {
@@ -197,18 +201,75 @@ export const adminApi = {
         const response = await api.post('/api/admin/blog', payload);
         return response.data;
     },
+    async duplicateBlogPost(id) {
+        const response = await api.post(`/api/admin/blog/${id}/duplicate`);
+        return response.data;
+    },
+    async bulkBlogAction(payload) {
+        const response = await api.post('/api/admin/blog/bulk', payload);
+        return response.data;
+    },
     async deleteBlogPost(id) {
         const response = await api.delete(`/api/admin/blog/${id}`);
         return response.data;
     },
 
-    // 13. System Analytics & Ledger
+    // 13. System Analytics, Control Tower & Commissions
     async getAnalyticsDashboard() {
         const response = await api.get('/api/admin/analytics/dashboard');
         return response.data;
     },
+    async getControlTower(params = {}) {
+        const response = await api.get('/api/admin/analytics/control-tower', { params });
+        return response.data;
+    },
     async getLedger() {
         const response = await api.get('/api/admin/reports/ledger');
+        return response.data;
+    },
+    async getCommissions() {
+        const response = await api.get('/api/admin/commissions');
+        return response.data;
+    },
+    async saveCommissions(payload) {
+        const response = await api.post('/api/admin/commissions', payload);
+        return response.data;
+    },
+    async simulateCommission(payload) {
+        const response = await api.post('/api/admin/commissions/simulate', payload);
+        return response.data;
+    },
+
+    // 13b. Media Vault Asset Library
+    async getMedia(params = {}) {
+        const response = await api.get('/api/admin/media', { params });
+        return response.data;
+    },
+    async uploadMedia(formData, onUploadProgress) {
+        const response = await api.post('/api/admin/media/upload', formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            onUploadProgress,
+        });
+        return response.data;
+    },
+    async updateMedia(id, payload) {
+        const response = await api.put(`/api/admin/media/${id}`, payload);
+        return response.data;
+    },
+    async replaceMedia(id, formData) {
+        const response = await api.post(`/api/admin/media/${id}/replace`, formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        return response.data;
+    },
+    async bulkMediaAction(payload) {
+        const response = await api.post('/api/admin/media/bulk', payload);
+        return response.data;
+    },
+    async deleteMedia(id, force = false) {
+        const response = await api.delete(`/api/admin/media/${id}`, {
+            params: force ? { force: 1 } : {},
+        });
         return response.data;
     },
 

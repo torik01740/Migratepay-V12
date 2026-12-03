@@ -31,12 +31,12 @@ const ROUTE_TO_NAV = {
     'profile/overview': 'Profile',
     'profile/public': 'ProfilePublic',
     'profile/edit': 'ProfileEdit',
-    'profile/security': 'ProfileSecurity',
+    'profile/security': 'Security',
     'profile/withdrawal-methods': 'WithdrawalMethods',
     'withdrawal-methods': 'WithdrawalMethods',
     kyc: 'Profile',
     support: 'Support',
-    security: 'ProfileSecurity',
+    security: 'Security',
 };
 
 const NAV_TO_SLUG = {
@@ -142,6 +142,7 @@ export const UserLayout = () => {
                 return <SupportModule onNavigate={handleNavSelect} />;
             case 'Security':
             case 'ProfileSecurity':
+            case 'Privacy & Security':
             case 'Ironclad Security':
                 return <SecurityModule onNavigate={handleNavSelect} />;
             case 'WithdrawalMethods':

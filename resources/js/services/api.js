@@ -28,9 +28,47 @@ api.interceptors.request.use(
     (error) => Promise.reject(error)
 );
 
+const SYNC_TRIGGER_PREFIXES = [
+    '/api/deposits',
+    '/api/withdrawals',
+    '/api/withdrawal-methods',
+    '/api/deals',
+    '/api/payments',
+    '/api/notifications',
+    '/api/profile',
+    '/api/user/',
+    '/api/support-tickets',
+    '/api/admin/',
+];
+
+export const emitWalletSync = (source = '') => {
+    if (typeof window === 'undefined') return;
+    try {
+        window.dispatchEvent(new CustomEvent('migratepay:sync', { detail: { source, ts: Date.now() } }));
+    } catch (_) {
+        // Ignore browser event errors
+    }
+    try {
+        if (typeof BroadcastChannel !== 'undefined') {
+            const ch = new BroadcastChannel('migratepay_sync');
+            ch.postMessage({ type: 'sync', source, ts: Date.now() });
+            ch.close();
+        }
+    } catch (_) {
+        // Ignore BroadcastChannel unavailability
+    }
+};
+
 // Response interceptor for centralized error notifications and session timeouts
 api.interceptors.response.use(
-    (response) => response,
+    (response) => {
+        const method = String(response?.config?.method || 'get').toLowerCase();
+        const url = String(response?.config?.url || '');
+        if (method !== 'get' && SYNC_TRIGGER_PREFIXES.some((prefix) => url.includes(prefix))) {
+            emitWalletSync(url);
+        }
+        return response;
+    },
     (error) => {
         const status = error?.response?.status;
         const message = error?.response?.data?.message || error?.message || 'An unexpected error occurred.';
