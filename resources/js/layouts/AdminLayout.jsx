@@ -54,6 +54,8 @@ const ROUTE_NAV_MAP = {
     media: 'Media',
     aichat: 'AiLiveChat',
     submissions: 'ProjectSubmissions',
+    projectsubmissions: 'ProjectSubmissions',
+    projects: 'ProjectSubmissions',
     announcements: 'Announcements',
     sitesettings: 'SiteSettings',
     staff: 'StaffSettings',
@@ -79,9 +81,20 @@ export const AdminLayout = () => {
         }
         return 'Dashboard';
     });
+    const [deepProjectId, setDeepProjectId] = useState(() => {
+        if (typeof window !== 'undefined') {
+            const pathParts = window.location.pathname.split('/');
+            const sub = (pathParts[2] || '').toLowerCase();
+            if ((sub === 'projects' || sub === 'projectsubmissions' || sub === 'submissions') && pathParts[3]) {
+                return Number(pathParts[3]) || null;
+            }
+        }
+        return null;
+    });
 
     const handleNavSelect = (navId) => {
         setActiveNav(navId);
+        setDeepProjectId(null);
         const slug = navId === 'Dashboard' ? '' : navId.toLowerCase();
         const newPath = slug ? `/faitor/${slug}` : '/faitor';
         if (window.location.pathname !== newPath) {
@@ -93,13 +106,16 @@ export const AdminLayout = () => {
         const handlePopState = (e) => {
             if (e.state && e.state.navId) {
                 setActiveNav(e.state.navId);
+                setDeepProjectId(e.state.projectId || null);
             } else {
                 const pathParts = window.location.pathname.split('/');
                 const sub = pathParts[2];
                 if (sub && ROUTE_NAV_MAP[sub.toLowerCase()]) {
                     setActiveNav(ROUTE_NAV_MAP[sub.toLowerCase()]);
+                    setDeepProjectId(pathParts[3] ? Number(pathParts[3]) || null : null);
                 } else {
                     setActiveNav('Dashboard');
+                    setDeepProjectId(null);
                 }
             }
         };
@@ -115,9 +131,9 @@ export const AdminLayout = () => {
             case 'Users':
                 return <UsersManagementModule />;
             case 'Deposits':
-                return <DepositsManagementModule />;
+                return <DepositsManagementModule onNavigate={handleNavSelect} />;
             case 'Withdrawals':
-                return <WithdrawalsManagementModule />;
+                return <WithdrawalsManagementModule onNavigate={handleNavSelect} />;
             case 'Deals':
                 return <DealsManagementModule />;
             case 'ConnectOversight':
@@ -147,7 +163,7 @@ export const AdminLayout = () => {
             case 'AiLiveChat':
                 return <AiLiveChatModule />;
             case 'ProjectSubmissions':
-                return <ProjectSubmissionModule />;
+                return <ProjectSubmissionModule initialProjectId={deepProjectId} onNavigate={handleNavSelect} />;
             case 'Announcements':
                 return <AnnouncementsModule />;
             case 'SiteSettings':

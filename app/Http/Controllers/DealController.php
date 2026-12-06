@@ -3,14 +3,17 @@
 namespace App\Http\Controllers;
 
 use App\Services\DealService;
+use App\Services\ProjectAdminService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use RuntimeException;
 
 class DealController extends Controller
 {
     public function __construct(
-        protected DealService $dealService
+        protected DealService $dealService,
+        protected ProjectAdminService $projectAdminService
     ) {}
 
     /**
@@ -315,5 +318,72 @@ class DealController extends Controller
             'message' => 'Report resolved.',
             'report'  => $report,
         ]);
+    }
+
+    /**
+     * Admin: List all projects with multi-criteria filtering & KPI summary.
+     */
+    public function adminProjects(Request $request): JsonResponse
+    {
+        $filters = [
+            'search'         => $request->query('search'),
+            'buyer'          => $request->query('buyer'),
+            'seller'         => $request->query('seller'),
+            'status'         => $request->query('status'),
+            'preset'         => $request->query('preset'),
+            'category_id'    => $request->query('category_id'),
+            'min_amount'     => $request->query('min_amount'),
+            'max_amount'     => $request->query('max_amount'),
+            'created_from'   => $request->query('created_from'),
+            'created_to'     => $request->query('created_to'),
+            'completed_from' => $request->query('completed_from'),
+            'completed_to'   => $request->query('completed_to'),
+            'sort'           => $request->query('sort', 'newest'),
+        ];
+
+        $data = $this->projectAdminService->listProjects($filters);
+
+        return response()->json(array_merge(['success' => true], $data));
+    }
+
+    /**
+     * Admin: Get complete Project Details Workspace payload.
+     */
+    public function adminProjectShow(Request $request, int $id): JsonResponse
+    {
+        $project = $this->projectAdminService->getProjectDetail($id, Auth::user(), $request);
+
+        return response()->json([
+            'success' => true,
+            'project' => $project,
+        ]);
+    }
+
+    /**
+     * Admin: Controlled Option C Intervention message in Project conversation.
+     */
+    public function adminProjectIntervene(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'message' => 'required|string|min:2|max:2000',
+            'reason'  => 'nullable|string|max:500',
+        ]);
+
+        try {
+            $msg = $this->projectAdminService->sendAdminInterventionMessage(
+                $id,
+                Auth::user(),
+                $validated['message'],
+                $validated['reason'] ?? 'Administrative Oversight & Mediation',
+                $request
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => $msg,
+            ], 201);
+        } catch (RuntimeException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
+        }
     }
 }

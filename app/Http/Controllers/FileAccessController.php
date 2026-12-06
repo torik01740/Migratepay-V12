@@ -40,11 +40,17 @@ class FileAccessController extends Controller
             }
         }
 
-        return $disk->response($path, $filename, [
+        $headers = [
             'Cache-Control' => 'private, no-cache, no-store, must-revalidate',
             'Pragma' => 'no-cache',
             'X-Content-Type-Options' => 'nosniff',
-        ]);
+        ];
+
+        if ($request->boolean('download')) {
+            return $disk->download($path, $filename, $headers);
+        }
+
+        return $disk->response($path, $filename, $headers);
     }
 
     /**
@@ -75,11 +81,17 @@ class FileAccessController extends Controller
             }
         }
 
-        return $disk->response($path, $filename, [
+        $headers = [
             'Cache-Control' => 'private, no-cache, no-store, must-revalidate',
             'Pragma' => 'no-cache',
             'X-Content-Type-Options' => 'nosniff',
-        ]);
+        ];
+
+        if ($request->boolean('download')) {
+            return $disk->download($path, $filename, $headers);
+        }
+
+        return $disk->response($path, $filename, $headers);
     }
 
     /**
@@ -106,11 +118,17 @@ class FileAccessController extends Controller
             }
         }
 
-        return $disk->response($path, $safeFilename, [
+        $headers = [
             'Cache-Control' => 'private, no-cache, no-store, must-revalidate',
             'Pragma' => 'no-cache',
             'X-Content-Type-Options' => 'nosniff',
-        ]);
+        ];
+
+        if ($request->boolean('download')) {
+            return $disk->download($path, $safeFilename, $headers);
+        }
+
+        return $disk->response($path, $safeFilename, $headers);
     }
 
     /**

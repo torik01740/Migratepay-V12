@@ -19,21 +19,28 @@ export const adminApi = {
     },
 
     // 2. Deposits Management
-    async getDeposits(status = '') {
-        const response = await api.get('/api/admin/deposits', {
-            params: status ? { status } : {},
-        });
+    async getDeposits(paramsOrStatus = '') {
+        const params = typeof paramsOrStatus === 'string'
+            ? (paramsOrStatus ? { status: paramsOrStatus } : {})
+            : (paramsOrStatus || {});
+        const response = await api.get('/api/admin/deposits', { params });
         return response.data;
     },
-    async approveDeposit(depositId, adminNote = '') {
+    async getDepositDetail(depositId) {
+        const response = await api.get(`/api/admin/deposits/${depositId}`);
+        return response.data;
+    },
+    async approveDeposit(depositId, adminNote = '', decisionMessage = '') {
         const response = await api.post(`/api/admin/deposits/${depositId}/approve`, {
             admin_note: adminNote,
+            decision_message: decisionMessage || undefined,
         });
         return response.data;
     },
-    async rejectDeposit(depositId, adminNote = '') {
+    async rejectDeposit(depositId, adminNote = '', decisionMessage = '') {
         const response = await api.post(`/api/admin/deposits/${depositId}/reject`, {
             admin_note: adminNote,
+            decision_message: decisionMessage || undefined,
         });
         return response.data;
     },
@@ -43,29 +50,68 @@ export const adminApi = {
     },
 
     // 3. Withdrawals Management
-    async getWithdrawals(status = '') {
-        const response = await api.get('/api/admin/withdrawals', {
-            params: status ? { status } : {},
+    async getWithdrawals(paramsOrStatus = '') {
+        const params = typeof paramsOrStatus === 'string'
+            ? (paramsOrStatus ? { status: paramsOrStatus } : {})
+            : (paramsOrStatus || {});
+        const response = await api.get('/api/admin/withdrawals', { params });
+        return response.data;
+    },
+    async getWithdrawalDetail(withdrawalId, reveal = false) {
+        const response = await api.get(`/api/admin/withdrawals/${withdrawalId}`, {
+            params: reveal ? { reveal: 1 } : {},
         });
         return response.data;
     },
-    async approveWithdrawal(withdrawalId, adminNote = '') {
+    async approveWithdrawal(withdrawalId, adminNote = '', decisionMessage = '') {
         const response = await api.post(`/api/admin/withdrawals/${withdrawalId}/approve`, {
             admin_note: adminNote,
+            decision_message: decisionMessage || undefined,
         });
         return response.data;
     },
-    async rejectWithdrawal(withdrawalId, adminNote = '') {
+    async processWithdrawal(withdrawalId, payload = {}) {
+        const response = await api.post(`/api/admin/withdrawals/${withdrawalId}/process`, payload);
+        return response.data;
+    },
+    async completeWithdrawal(withdrawalId, payload = {}) {
+        const response = await api.post(`/api/admin/withdrawals/${withdrawalId}/complete`, payload);
+        return response.data;
+    },
+    async rejectWithdrawal(withdrawalId, adminNote = '', decisionMessage = '') {
         const response = await api.post(`/api/admin/withdrawals/${withdrawalId}/reject`, {
             admin_note: adminNote,
+            decision_message: decisionMessage || undefined,
+        });
+        return response.data;
+    },
+    async failWithdrawal(withdrawalId, adminNote = '', decisionMessage = '') {
+        const response = await api.post(`/api/admin/withdrawals/${withdrawalId}/fail`, {
+            admin_note: adminNote,
+            decision_message: decisionMessage || undefined,
         });
         return response.data;
     },
 
-    // 4. Deals & Escrow Disbursal
+    // 4. Deals, Projects & Escrow Disbursal
     async getDeals(status = '') {
         const response = await api.get('/api/admin/deals', {
             params: status ? { status } : {},
+        });
+        return response.data;
+    },
+    async getProjects(params = {}) {
+        const response = await api.get('/api/admin/projects', { params });
+        return response.data;
+    },
+    async getProjectDetail(projectId) {
+        const response = await api.get(`/api/admin/projects/${projectId}`);
+        return response.data;
+    },
+    async interveneProject(projectId, message, reason = '') {
+        const response = await api.post(`/api/admin/projects/${projectId}/intervene`, {
+            message,
+            reason: reason || undefined,
         });
         return response.data;
     },
@@ -113,8 +159,8 @@ export const adminApi = {
     },
 
     // 8. Categories CRUD
-    async getCategories() {
-        const response = await api.get('/api/admin/categories');
+    async getCategories(params = {}) {
+        const response = await api.get('/api/admin/categories', { params });
         return response.data;
     },
     async createCategory(payload) {

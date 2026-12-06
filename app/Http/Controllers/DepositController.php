@@ -6,6 +6,7 @@ use App\Services\DepositService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use RuntimeException;
 
 class DepositController extends Controller
 {
@@ -14,11 +15,12 @@ class DepositController extends Controller
     ) {}
 
     /**
-     * Get user deposit history.
+     * List current user's deposits.
      */
     public function index(): JsonResponse
     {
         $deposits = $this->depositService->getUserDeposits(Auth::id());
+
         return response()->json([
             'success'  => true,
             'deposits' => $deposits,
@@ -26,78 +28,121 @@ class DepositController extends Controller
     }
 
     /**
-     * Submit a new deposit request.
+     * Create a deposit request with optional multipart proof image.
      */
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'amount'          => 'required|numeric|min:1',
+            'amount'          => 'required|numeric|min:1|max:50000000',
             'gateway'         => 'required|string|max:50',
             'proof_note'      => 'nullable|string|max:500',
-            'screenshot_path' => 'nullable|string',
-            'screenshot'      => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:10240',
+            'screenshot_path' => 'nullable|string|max:500',
+            'screenshot'      => 'nullable|image|max:5120',
         ]);
 
-        $screenshotFile = $request->file('screenshot');
-        $deposit = $this->depositService->createDeposit(Auth::user(), $validated, $screenshotFile);
+        try {
+            $deposit = $this->depositService->createDeposit(
+                Auth::user(),
+                $validated,
+                $request->file('screenshot')
+            );
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Deposit request submitted successfully.',
-            'deposit' => $deposit,
-        ], 201);
+            return response()->json([
+                'success' => true,
+                'message' => 'Deposit request submitted successfully and is awaiting admin verification.',
+                'deposit' => $deposit,
+            ], 201);
+        } catch (RuntimeException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
     }
 
     /**
-     * Upload deposit proof screenshot to private storage.
+     * Upload a proof screenshot separately and return private storage path.
      */
     public function uploadScreenshot(Request $request): JsonResponse
     {
         $request->validate([
-            'screenshot' => 'required|file|mimes:jpg,jpeg,png,pdf|max:10240',
+            'screenshot' => 'required|image|max:5120',
         ]);
 
-        $result = $this->depositService->storeScreenshot($request->file('screenshot'));
+        $res = $this->depositService->storeScreenshot($request->file('screenshot'));
 
         return response()->json([
             'success' => true,
-            'path'    => $result['path'],
-            'url'     => $result['url'],
+            'path'    => $res['path'],
+            'url'     => $res['url'],
         ]);
     }
 
     /**
-     * Admin: List all deposits with optional status filter.
+     * Admin: List all deposits with optional filters, search & KPI summary.
      */
     public function adminIndex(Request $request): JsonResponse
     {
-        $deposits = $this->depositService->getAdminDeposits($request->query('status'));
+        $filters = [
+            'status'         => $request->query('status'),
+            'gateway'        => $request->query('gateway'),
+            'search'         => $request->query('search'),
+            'request_id'     => $request->query('request_id'),
+            'transaction_id' => $request->query('transaction_id'),
+            'min_amount'     => $request->query('min_amount'),
+            'max_amount'     => $request->query('max_amount'),
+            'date_from'      => $request->query('date_from'),
+            'date_to'        => $request->query('date_to'),
+            'long_pending'   => $request->boolean('long_pending'),
+            'sort'           => $request->query('sort', 'newest'),
+        ];
+
+        $deposits = $this->depositService->getAdminDeposits($filters);
+        $summary = $this->depositService->getAdminDepositSummary();
+
         return response()->json([
             'success'  => true,
             'deposits' => $deposits,
+            'summary'  => $summary,
         ]);
     }
 
     /**
-     * Admin: Approve a deposit request.
+     * Admin: Get a single deposit detail with proof metadata & verification history.
+     */
+    public function adminShow(int $id): JsonResponse
+    {
+        $deposit = $this->depositService->getAdminDepositDetail($id);
+
+        return response()->json([
+            'success' => true,
+            'deposit' => $deposit,
+        ]);
+    }
+
+    /**
+     * Admin: Approve a deposit and atomically credit wallet.
      */
     public function approve(Request $request, int $id): JsonResponse
     {
-        $request->validate(['admin_note' => 'nullable|string|max:500']);
+        $validated = $request->validate([
+            'admin_note'       => 'nullable|string|max:500',
+            'decision_message' => 'nullable|string|max:500',
+        ]);
+
         try {
-            $result = $this->depositService->approveDeposit($id, Auth::user(), $request->input('admin_note'));
+            $result = $this->depositService->approveDeposit(
+                $id,
+                Auth::user(),
+                $validated['admin_note'] ?? null,
+                $validated['decision_message'] ?? null
+            );
 
             return response()->json([
                 'success'        => true,
-                'message'        => 'Deposit approved successfully.',
+                'message'        => 'Deposit approved and funds credited to user wallet.',
                 'deposit'        => $result['deposit'],
                 'wallet_balance' => $result['wallet_balance'],
             ]);
-        } catch (\Throwable $e) {
-            return response()->json([
-                'success' => false,
-                'message' => $e->getMessage(),
-            ], 400);
+        } catch (RuntimeException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
     }
 
@@ -106,29 +151,36 @@ class DepositController extends Controller
      */
     public function reject(Request $request, int $id): JsonResponse
     {
-        $request->validate(['admin_note' => 'required|string|max:500']);
+        $validated = $request->validate([
+            'admin_note'       => 'required|string|min:2|max:500',
+            'decision_message' => 'nullable|string|max:500',
+        ]);
+
         try {
-            $deposit = $this->depositService->rejectDeposit($id, Auth::user(), $request->input('admin_note'));
+            $deposit = $this->depositService->rejectDeposit(
+                $id,
+                Auth::user(),
+                $validated['admin_note'],
+                $validated['decision_message'] ?? null
+            );
 
             return response()->json([
                 'success' => true,
-                'message' => 'Deposit rejected.',
+                'message' => 'Deposit request rejected.',
                 'deposit' => $deposit,
             ]);
-        } catch (\Throwable $e) {
-            return response()->json([
-                'success' => false,
-                'message' => $e->getMessage(),
-            ], 400);
+        } catch (RuntimeException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
     }
 
     /**
-     * Admin: Mark deposit notification as read.
+     * Mark a deposit as read by admin.
      */
     public function markAsRead(int $id): JsonResponse
     {
-        $deposit = $this->depositService->markAsRead($id);
+        $deposit = $this->depositService->markAsRead($id, Auth::user());
+
         return response()->json([
             'success' => true,
             'deposit' => $deposit,

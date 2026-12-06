@@ -18,6 +18,8 @@ class Deposit extends Model
         'screenshot_path',
         'status',
         'admin_note',
+        'decision_message',
+        'history',
         'reviewed_by',
         'reviewed_at',
         'admin_read',
@@ -29,6 +31,7 @@ class Deposit extends Model
             'amount' => 'decimal:2',
             'admin_read' => 'boolean',
             'reviewed_at' => 'datetime',
+            'history' => 'array',
         ];
     }
 

@@ -276,20 +276,28 @@ Route::middleware(['auth', 'admin'])->group(function () {
 
         // Deposits
         Route::get('/deposits', [DepositController::class, 'adminIndex']);
+        Route::get('/deposits/{id}', [DepositController::class, 'adminShow']);
         Route::post('/deposits/{id}/approve', [DepositController::class, 'approve']);
         Route::post('/deposits/{id}/reject', [DepositController::class, 'reject']);
         Route::post('/deposits/{id}/read', [DepositController::class, 'markAsRead']);
 
-        // Deals & Disputes
+        // Deals, Projects & Disputes
         Route::get('/deals', [DealController::class, 'adminIndex']);
         Route::post('/deals/{id}/approve-funds', [DealController::class, 'adminApproveFunds']);
         Route::get('/reports', [DealController::class, 'adminReports']);
         Route::post('/reports/{id}/resolve', [DealController::class, 'adminResolveReport']);
+        Route::get('/projects', [DealController::class, 'adminProjects']);
+        Route::get('/projects/{id}', [DealController::class, 'adminProjectShow']);
+        Route::post('/projects/{id}/intervene', [DealController::class, 'adminProjectIntervene']);
 
         // Withdrawals
         Route::get('/withdrawals', [WithdrawalController::class, 'adminIndex']);
+        Route::get('/withdrawals/{id}', [WithdrawalController::class, 'adminShow']);
         Route::post('/withdrawals/{id}/approve', [WithdrawalController::class, 'adminApprove']);
+        Route::post('/withdrawals/{id}/process', [WithdrawalController::class, 'adminProcess']);
+        Route::post('/withdrawals/{id}/complete', [WithdrawalController::class, 'adminComplete']);
         Route::post('/withdrawals/{id}/reject', [WithdrawalController::class, 'adminReject']);
+        Route::post('/withdrawals/{id}/fail', [WithdrawalController::class, 'adminFail']);
 
         // Coupons
         Route::get('/coupons', [CouponController::class, 'index']);
