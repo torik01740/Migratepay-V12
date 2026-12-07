@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Deposit;
 use App\Models\Notification;
+use App\Models\PaymentGateway;
 use App\Models\User;
 use App\Services\AuditLogService;
 use Illuminate\Support\Facades\DB;
@@ -136,6 +137,27 @@ class DepositService
     }
 
     /**
+     * Resolve PaymentGateway from submitted identifier (id, slug, or name).
+     */
+    protected function resolveGatewayRecord(string $gatewayIdentifier): ?PaymentGateway
+    {
+        $trimmed = trim($gatewayIdentifier);
+        if ($trimmed === '') {
+            return null;
+        }
+        if (ctype_digit($trimmed)) {
+            $byId = PaymentGateway::find((int) $trimmed);
+            if ($byId) {
+                return $byId;
+            }
+        }
+        $lower = strtolower($trimmed);
+        return PaymentGateway::whereRaw('LOWER(slug) = ?', [$lower])
+            ->orWhereRaw('LOWER(name) = ?', [$lower])
+            ->first();
+    }
+
+    /**
      * Create a new deposit request for a user with optional proof in private storage.
      */
     public function createDeposit(User $user, array $data, $screenshotFile = null): Deposit
@@ -144,6 +166,50 @@ class DepositService
 
         if (DecimalSafeMath::comp($amount, '0.00') <= 0) {
             throw new RuntimeException("Deposit amount must be greater than zero.");
+        }
+
+        $gatewayRecord = $this->resolveGatewayRecord((string) ($data['gateway'] ?? ''));
+        $gatewayFee = '0.00';
+        $gatewaySlugOrName = (string) ($data['gateway'] ?? '');
+
+        if ($gatewayRecord) {
+            if ($gatewayRecord->status === 'maintenance') {
+                throw new RuntimeException($gatewayRecord->maintenance_message ?: "{$gatewayRecord->name} is currently under maintenance.");
+            }
+            if (!$gatewayRecord->is_active || $gatewayRecord->status === 'inactive') {
+                throw new RuntimeException("{$gatewayRecord->name} is currently disabled and unavailable for new deposits.");
+            }
+
+            // Group restriction enforcement if configured
+            $allowedGroups = is_array($gatewayRecord->supported_user_groups) ? $gatewayRecord->supported_user_groups : [];
+            if (!empty($allowedGroups)) {
+                $isVerified = $user->isVerified();
+                $ok = in_array('all', $allowedGroups, true)
+                    || ($isVerified && in_array('verified', $allowedGroups, true))
+                    || (!$isVerified && in_array('unverified', $allowedGroups, true));
+                if (!$ok) {
+                    throw new RuntimeException("Your account eligibility tier is not permitted to use {$gatewayRecord->name}.");
+                }
+            }
+
+            $minDep = DecimalSafeMath::canonicalize((string) ($gatewayRecord->min_deposit ?? '10.00'), 2);
+            $maxDep = DecimalSafeMath::canonicalize((string) ($gatewayRecord->max_deposit ?? '5000000.00'), 2);
+
+            if (DecimalSafeMath::comp($amount, $minDep) < 0) {
+                throw new RuntimeException("Minimum deposit for {$gatewayRecord->name} is ৳{$minDep}.");
+            }
+            if (DecimalSafeMath::comp($maxDep, '0.00') > 0 && DecimalSafeMath::comp($amount, $maxDep) > 0) {
+                throw new RuntimeException("Maximum deposit for {$gatewayRecord->name} is ৳{$maxDep}.");
+            }
+
+            $pctFee = DecimalSafeMath::mul(
+                $amount,
+                DecimalSafeMath::div((string) ($gatewayRecord->fee_percentage ?? '0.00'), '100.00', 4),
+                2
+            );
+            $fixedFee = DecimalSafeMath::canonicalize((string) ($gatewayRecord->fee_fixed ?? '0.00'), 2);
+            $gatewayFee = DecimalSafeMath::add($pctFee, $fixedFee, 2);
+            $gatewaySlugOrName = $gatewayRecord->slug ?: $gatewayRecord->name;
         }
 
         $screenshotPath = null;
@@ -163,8 +229,12 @@ class DepositService
 
         $deposit = Deposit::create([
             'user_id'         => $user->id,
+            'gateway_id'      => $gatewayRecord?->id,
             'amount'          => $amount,
-            'gateway'         => $data['gateway'],
+            'fee'             => $gatewayFee,
+            'net_amount'      => $amount, // wallet credit amount equals deposit principal
+            'gateway'         => $gatewaySlugOrName,
+            'transaction_ref' => $data['transaction_id'] ?? null,
             'proof_note'      => $data['proof_note'] ?? null,
             'screenshot_path' => $screenshotPath,
             'status'          => 'pending',

@@ -1,21 +1,46 @@
 import api from './api';
 
 export const adminApi = {
-    // 1. User Management & KYC Verification
-    async getUsers() {
-        const response = await api.get('/api/admin/users');
+    // 1. User Management, Profile Workspace & Authoritative KYC Verification
+    async getUsers(params = {}) {
+        const response = await api.get('/api/admin/users', { params });
         return response.data;
     },
-    async updateUserStatus(userId, status) {
-        const response = await api.put(`/api/admin/users/${userId}/status`, { status });
+    async getUserDetail(userId) {
+        const response = await api.get(`/api/admin/users/${userId}`);
         return response.data;
     },
-    async updateUserVerification(userId, verificationStatus, note = '') {
+    async updateUserProfile(userId, payload) {
+        const response = await api.put(`/api/admin/users/${userId}`, payload);
+        return response.data;
+    },
+    async updateUserStatus(userId, status, reason = '') {
+        const response = await api.put(`/api/admin/users/${userId}/status`, { status, reason });
+        return response.data;
+    },
+    async updateUserVerification(userId, verificationStatus, note = '', decisionMessage = '') {
         const response = await api.put(`/api/admin/users/${userId}/verification`, {
             verification_status: verificationStatus,
             rejection_reason: note,
+            decision_message: decisionMessage || undefined,
         });
         return response.data;
+    },
+    async walletAdjustment(userId, payload) {
+        const response = await api.post(`/api/admin/users/${userId}/wallet-adjustment`, payload);
+        return response.data;
+    },
+    async addUserNote(userId, note) {
+        const response = await api.post(`/api/admin/users/${userId}/notes`, { note });
+        return response.data;
+    },
+    async bulkUsersAction(payload) {
+        const response = await api.post('/api/admin/users/bulk', payload);
+        return response.data;
+    },
+    exportUsersCsv(ids = []) {
+        const q = ids.length ? `?ids=${ids.join(',')}` : '';
+        window.open(`/api/admin/users/export${q}`, '_blank', 'noopener,noreferrer');
     },
 
     // 2. Deposits Management
@@ -134,14 +159,91 @@ export const adminApi = {
         return response.data;
     },
 
-    // 6. Payment Gateways Configuration
+    // 6. Payment Vault Configuration & Analytics
     async getGatewaySettings() {
-        const response = await api.get('/api/admin/gateway-settings');
+        const response = await api.get('/api/admin/payment-gateways');
         return response.data;
     },
-    async updateGatewaySettings(gatewaySlug, settings) {
-        const response = await api.post(`/api/admin/gateway-settings/${gatewaySlug}`, settings);
+    async createPaymentGateway(payload) {
+        const response = await api.post('/api/admin/payment-gateways', payload);
         return response.data;
+    },
+    async updateGatewaySettings(gatewayIdOrSlug, settings) {
+        const response = await api.put(`/api/admin/payment-gateways/${gatewayIdOrSlug}`, settings);
+        return response.data;
+    },
+    async duplicatePaymentGateway(id) {
+        const response = await api.post(`/api/admin/payment-gateways/${id}/duplicate`);
+        return response.data;
+    },
+    async togglePaymentGatewayStatus(id, status, maintenanceMessage = '') {
+        const response = await api.post(`/api/admin/payment-gateways/${id}/toggle`, {
+            status,
+            maintenance_message: maintenanceMessage || undefined,
+        });
+        return response.data;
+    },
+    async testPaymentGatewayConnection(id) {
+        const response = await api.post(`/api/admin/payment-gateways/${id}/test-connection`);
+        return response.data;
+    },
+    async deletePaymentGateway(id) {
+        const response = await api.delete(`/api/admin/payment-gateways/${id}`);
+        return response.data;
+    },
+    async uploadGatewayAsset(formData) {
+        const response = await api.post('/api/admin/payment-gateways/upload-asset', formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        return response.data;
+    },
+    async getGatewayTransactions(params = {}) {
+        const response = await api.get('/api/admin/payment-gateways/transactions', { params });
+        return response.data;
+    },
+
+    // 6b. Master Financial Control Center, Reconciliation, Expenses & Exports
+    async getFinancialOverview(params = {}) {
+        const response = await api.get('/api/admin/financial/overview', { params });
+        return response.data;
+    },
+    async getFinancialTransactions(params = {}) {
+        const response = await api.get('/api/admin/financial/transactions', { params });
+        return response.data;
+    },
+    async getFinancialTransactionDetail(id) {
+        const response = await api.get(`/api/admin/financial/transactions/${id}`);
+        return response.data;
+    },
+    async getFinancialReconciliation(params = {}) {
+        const response = await api.get('/api/admin/financial/reconciliation', { params });
+        return response.data;
+    },
+    async getExpenses(params = {}) {
+        const response = await api.get('/api/admin/financial/expenses', { params });
+        return response.data;
+    },
+    async createExpense(formData) {
+        const response = await api.post('/api/admin/financial/expenses', formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        return response.data;
+    },
+    async updateExpense(id, formData) {
+        const response = await api.post(`/api/admin/financial/expenses/${id}`, formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        return response.data;
+    },
+    async reverseExpense(id, reason) {
+        const response = await api.post(`/api/admin/financial/expenses/${id}/reverse`, { reason });
+        return response.data;
+    },
+    async downloadFinancialPdf(params = {}) {
+        return api.get('/api/admin/financial/export/pdf', { params, responseType: 'blob' });
+    },
+    async downloadFinancialExcel(params = {}) {
+        return api.get('/api/admin/financial/export/excel', { params, responseType: 'blob' });
     },
 
     // 7. Support Tickets Desk
@@ -176,9 +278,13 @@ export const adminApi = {
         return response.data;
     },
 
-    // 9. Coupons CRUD
-    async getCoupons() {
-        const response = await api.get('/api/admin/coupons');
+    // 9. Coupons CRUD & Analytics
+    async getCoupons(params = {}) {
+        const response = await api.get('/api/admin/coupons', { params });
+        return response.data;
+    },
+    async getCoupon(couponId) {
+        const response = await api.get(`/api/admin/coupons/${couponId}`);
         return response.data;
     },
     async createCoupon(payload) {
@@ -189,14 +295,30 @@ export const adminApi = {
         const response = await api.put(`/api/admin/coupons/${couponId}`, payload);
         return response.data;
     },
+    async duplicateCoupon(couponId) {
+        const response = await api.post(`/api/admin/coupons/${couponId}/duplicate`);
+        return response.data;
+    },
+    async toggleCouponStatus(couponId) {
+        const response = await api.post(`/api/admin/coupons/${couponId}/toggle`);
+        return response.data;
+    },
     async deleteCoupon(couponId) {
         const response = await api.delete(`/api/admin/coupons/${couponId}`);
         return response.data;
     },
+    async getCouponAnalytics(params = {}) {
+        const response = await api.get('/api/admin/coupons/analytics', { params });
+        return response.data;
+    },
 
-    // 10. Banners Management
-    async getBanners() {
-        const response = await api.get('/api/admin/banners');
+    // 10. Banners Management & Visual Editor
+    async getBanners(params = {}) {
+        const response = await api.get('/api/admin/banners', { params });
+        return response.data;
+    },
+    async getBanner(bannerId) {
+        const response = await api.get(`/api/admin/banners/${bannerId}`);
         return response.data;
     },
     async createBanner(payload) {
@@ -207,8 +329,62 @@ export const adminApi = {
         const response = await api.put(`/api/admin/banners/${bannerId}`, payload);
         return response.data;
     },
+    async duplicateBanner(bannerId) {
+        const response = await api.post(`/api/admin/banners/${bannerId}/duplicate`);
+        return response.data;
+    },
+    async toggleBannerStatus(bannerId, status) {
+        const response = await api.post(`/api/admin/banners/${bannerId}/toggle`, { status });
+        return response.data;
+    },
     async deleteBanner(bannerId) {
         const response = await api.delete(`/api/admin/banners/${bannerId}`);
+        return response.data;
+    },
+
+    // 10b. Broadcast Alerts & Delivery Analytics
+    async getBroadcasts(params = {}) {
+        const response = await api.get('/api/admin/broadcasts', { params });
+        return response.data;
+    },
+    async getBroadcast(id) {
+        const response = await api.get(`/api/admin/broadcasts/${id}`);
+        return response.data;
+    },
+    async createBroadcast(payload) {
+        const response = await api.post('/api/admin/broadcasts', payload);
+        return response.data;
+    },
+    async updateBroadcast(id, payload) {
+        const response = await api.put(`/api/admin/broadcasts/${id}`, payload);
+        return response.data;
+    },
+    async duplicateBroadcast(id) {
+        const response = await api.post(`/api/admin/broadcasts/${id}/duplicate`);
+        return response.data;
+    },
+    async cancelBroadcast(id) {
+        const response = await api.post(`/api/admin/broadcasts/${id}/cancel`);
+        return response.data;
+    },
+    async retryBroadcast(id) {
+        const response = await api.post(`/api/admin/broadcasts/${id}/retry`);
+        return response.data;
+    },
+    async sendTestBroadcast(payload) {
+        const response = await api.post('/api/admin/broadcasts/test', payload);
+        return response.data;
+    },
+    async previewBroadcastAudience(params = {}) {
+        const response = await api.get('/api/admin/broadcasts/audience-preview', { params });
+        return response.data;
+    },
+    async searchBroadcastUsers(search = '') {
+        const response = await api.get('/api/admin/broadcasts/users', { params: { search } });
+        return response.data;
+    },
+    async getBroadcastAnalytics(params = {}) {
+        const response = await api.get('/api/admin/broadcasts/analytics', { params });
         return response.data;
     },
 

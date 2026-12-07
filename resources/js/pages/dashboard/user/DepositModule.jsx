@@ -149,6 +149,29 @@ const DEFAULT_GATEWAYS = [
 ];
 
 const renderPaymentMethodVisual = (gw) => {
+    if (gw?.logo_url) {
+        return (
+            <Flex
+                w="36px"
+                h="36px"
+                borderRadius="lg"
+                bg="white"
+                borderWidth="1px"
+                borderColor="#E2E8F0"
+                align="center"
+                justify="center"
+                overflow="hidden"
+                flexShrink={0}
+            >
+                <img
+                    src={gw.logo_url}
+                    alt={gw.name || 'Gateway'}
+                    style={{ width: '28px', height: '28px', objectFit: 'contain' }}
+                />
+            </Flex>
+        );
+    }
+
     const key = `${gw.slug || ''} ${gw.id || ''} ${gw.name || ''} ${gw.title || ''}`.toLowerCase();
 
     if (key.includes('bkash')) {
@@ -263,677 +286,339 @@ export const DepositModule = ({ onNavigate }) => {
                 setGateways(active);
                 if (active.length > 0) {
                     setSelectedGateway(active[0]);
-                } else {
-                    setSelectedGateway((prev) => prev || DEFAULT_GATEWAYS[0]);
+                    const visible = gwData
+                        .filter((g) => g.is_active || g.isEnabled || g.status === 'active' || g.status === 'maintenance')
+                        .sort((a, b) => (Number(a.display_order ?? 10) - Number(b.display_order ?? 10)));
+                    setGateways(visible);
+                    const firstUsable = visible.find((g) => g.status !== 'maintenance') || visible[0];
+                    if (firstUsable) {
+                        setSelectedGateway(firstUsable);
+                    } else {
+                        setSelectedGateway((prev) => prev || DEFAULT_GATEWAYS[0]);
+                    }
                 }
             }
         } catch (e) {
-            console.error('Error loading deposit data:', e);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => {
-        loadData();
-    }, []);
-
-    const handleScreenshotChange = async (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
-
-        setScreenshotFile(file);
-        setUploadingImage(true);
-
-        try {
-            const formData = new FormData();
-            formData.append('screenshot', file);
-
-            const res = await financeApi.uploadScreenshot(formData);
-            if (res.success && res.path) {
-                setScreenshotPath(res.path);
-                toaster.create({
-                    title: 'Receipt Uploaded',
-                    description: 'Screenshot stored securely in private vault.',
-                    type: 'success',
-                });
+                console.error('Error loading deposit data:', e);
+            } finally {
+                setLoading(false);
             }
-        } catch (err) {
-            toaster.create({
-                title: 'Upload Failed',
-                description: err?.response?.data?.message || err.message || 'Error uploading receipt image.',
-                type: 'error',
-            });
-        } finally {
-            setUploadingImage(false);
-        }
-    };
+        };
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        if (submitting) return;
+        useEffect(() => {
+            loadData();
+        }, []);
 
-        const numAmount = parseFloat(amount) || 0;
-        if (numAmount <= 0) {
-            toaster.create({ title: 'Invalid Amount', description: 'Please specify a valid deposit amount.', type: 'error' });
-            return;
-        }
-        if (!selectedGateway) {
-            toaster.create({ title: 'Select Gateway', description: 'Please choose a deposit method.', type: 'error' });
-            return;
-        }
+        const handleScreenshotChange = async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
 
-        setSubmitting(true);
-        try {
-            const proofParts = [
-                trxId.trim() ? `TrxID: ${trxId.trim().toUpperCase()}` : null,
-                notes.trim() || null,
-            ].filter(Boolean);
+            setScreenshotFile(file);
+            setUploadingImage(true);
 
-            const payload = {
-                gateway: String(selectedGateway.id || selectedGateway.name),
-                gateway_title: selectedGateway.name || selectedGateway.title,
-                amount: numAmount,
-                transaction_id: trxId.trim() || `MAN-${Date.now()}`,
-                proof_note: proofParts.join(' | ') || null,
-                screenshot_path: screenshotPath || null,
-                notes: notes.trim() || null,
-            };
+            try {
+                const formData = new FormData();
+                formData.append('screenshot', file);
 
-            const data = await financeApi.submitDeposit(payload);
-
-            if (data.success) {
+                const res = await financeApi.uploadScreenshot(formData);
+                if (res.success && res.path) {
+                    setScreenshotPath(res.path);
+                    toaster.create({
+                        title: 'Receipt Uploaded',
+                        description: 'Screenshot stored securely in private vault.',
+                        type: 'success',
+                    });
+                }
+            } catch (err) {
                 toaster.create({
-                    title: 'Deposit Submitted!',
-                    description: 'Our verification team has received your request and will approve it shortly.',
-                    type: 'success',
+                    title: 'Upload Failed',
+                    description: err?.response?.data?.message || err.message || 'Error uploading receipt image.',
+                    type: 'error',
                 });
-                setAmount('');
-                setTrxId('');
-                setNotes('');
-                setScreenshotFile(null);
-                setScreenshotPath('');
-                await Promise.all([refreshUser(), loadData()]);
+            } finally {
+                setUploadingImage(false);
+            }
+        };
+
+        const handleSubmit = async (e) => {
+            e.preventDefault();
+            if (submitting) return;
+
+            const numAmount = parseFloat(amount) || 0;
+            if (numAmount <= 0) {
+                toaster.create({ title: 'Invalid Amount', description: 'Please specify a valid deposit amount.', type: 'error' });
+                return;
+            }
+            if (!selectedGateway) {
+                toaster.create({ title: 'Select Gateway', description: 'Please choose a deposit method.', type: 'error' });
+                return;
+            }
+            if (selectedGateway.status === 'maintenance') {
+                toaster.create({ title: 'Gateway Under Maintenance', description: selectedGateway.maintenance_message || `${selectedGateway.name} is temporarily unavailable.`, type: 'error' });
+                return;
+            }
+
+            const minLim = parseFloat(selectedGateway.min_deposit || 0);
+            const maxLim = parseFloat(selectedGateway.max_deposit || 0);
+            if (minLim > 0 && numAmount < minLim) {
+                toaster.create({ title: 'Below Minimum Limit', description: `Minimum deposit for ${selectedGateway.name} is ৳${minLim}.`, type: 'error' });
+                return;
+            }
+            if (maxLim > 0 && numAmount > maxLim) {
+                toaster.create({ title: 'Exceeds Maximum Limit', description: `Maximum deposit for ${selectedGateway.name} is ৳${maxLim}.`, type: 'error' });
+                return;
+            }
+
+            setSubmitting(true);
+            try {
+                if (selectedGateway.is_automated) {
+                    const res = await financeApi.initiateCheckout({
+                        gateway: String(selectedGateway.slug || selectedGateway.id),
+                        amount: numAmount,
+                        purpose: 'deposit',
+                    });
+                    if (res?.success && res.checkout?.checkout_url) {
+                        toaster.create({
+                            title: 'Checkout Session Created',
+                            description: `Reference ${res.checkout.payment_reference}. Redirecting to ${selectedGateway.name}...`,
+                            type: 'success',
+                        });
+                        if (res.checkout.checkout_url.startsWith('http')) {
+                            window.location.href = res.checkout.checkout_url;
+                            return;
+                        }
+                    }
+                    await Promise.all([refreshUser(), loadData()]);
+                    return;
+                }
+
+                const proofParts = [
+                    trxId.trim() ? `TrxID: ${trxId.trim().toUpperCase()}` : null,
+                    notes.trim() || null,
+                ].filter(Boolean);
+
+                const payload = {
+                    gateway: String(selectedGateway.id || selectedGateway.name),
+                    gateway: String(selectedGateway.slug || selectedGateway.id || selectedGateway.name),
+                    gateway_title: selectedGateway.name || selectedGateway.title,
+                    amount: numAmount,
+                    transaction_id: trxId.trim() || `MAN-${Date.now()}`,
+                    proof_note: proofParts.join(' | ') || null,
+                    screenshot_path: screenshotPath || null,
+                    notes: notes.trim() || null,
+                };
+
+                const data = await financeApi.submitDeposit(payload);
+
+                if (data.success) {
+                    toaster.create({
+                        title: 'Deposit Submitted!',
+                        description: 'Our verification team has received your request and will approve it shortly.',
+                        description: selectedGateway.confirmation_message || 'Our verification team has received your request and will approve it shortly.',
+                        type: 'success',
+                    });
+                    setAmount('');
+                    setTrxId('');
+                    setNotes('');
+                    setScreenshotFile(null);
+                    setScreenshotPath('');
+                    await Promise.all([refreshUser(), loadData()]);
+                } else {
+                    toaster.create({ title: 'Error', description: data.message || 'Deposit submission failed.', type: 'error' });
+                }
+            } catch (err) {
+                toaster.create({
+                    title: 'Deposit Error',
+                    description: err?.response?.data?.message || err.message || 'Server error submitting deposit.',
+                    type: 'error',
+                });
+            } finally {
+                setSubmitting(false);
+            }
+        };
+
+        const handleInitiateDealClick = () => {
+            if (onNavigate && typeof window !== 'undefined' && window.location.origin === 'http://migratepay-v12.test') {
+                onNavigate('CreateDeal');
             } else {
-                toaster.create({ title: 'Error', description: data.message || 'Deposit submission failed.', type: 'error' });
+                window.location.href = 'http://migratepay-v12.test/dashboard/create-deal';
             }
-        } catch (err) {
-            toaster.create({
-                title: 'Deposit Error',
-                description: err?.response?.data?.message || err.message || 'Server error submitting deposit.',
-                type: 'error',
-            });
-        } finally {
-            setSubmitting(false);
-        }
-    };
+        };
 
-    const handleInitiateDealClick = () => {
-        if (onNavigate && typeof window !== 'undefined' && window.location.origin === 'http://migratepay-v12.test') {
-            onNavigate('CreateDeal');
-        } else {
-            window.location.href = 'http://migratepay-v12.test/dashboard/create-deal';
-        }
-    };
+        const walletBalance = parseFloat(user?.wallet_balance || 0);
+        const pendingDeposits = deposits.filter((d) => d.status === 'Pending' || d.status === 'pending');
+        const totalDeposited = deposits
+            .filter((d) => d.status === 'Approved' || d.status === 'approved')
+            .reduce((sum, d) => sum + parseFloat(d.amount || 0), 0);
 
-    const walletBalance = parseFloat(user?.wallet_balance || 0);
-    const pendingDeposits = deposits.filter((d) => d.status === 'Pending' || d.status === 'pending');
-    const totalDeposited = deposits
-        .filter((d) => d.status === 'Approved' || d.status === 'approved')
-        .reduce((sum, d) => sum + parseFloat(d.amount || 0), 0);
+        const displayedGateways = gateways.length > 0 ? gateways : DEFAULT_GATEWAYS;
 
-    const displayedGateways = gateways.length > 0 ? gateways : DEFAULT_GATEWAYS;
+        const inputRowStyle = {
+            display: 'flex',
+            alignItems: 'center',
+            width: '100%',
+            backgroundColor: '#FFFFFF',
+            border: '1px solid #CBD5E1',
+            borderRadius: '12px',
+            padding: '0 12px',
+            minHeight: '46px',
+            boxShadow: '0 1px 2px rgba(15, 23, 42, 0.03)',
+        };
 
-    const inputRowStyle = {
-        display: 'flex',
-        alignItems: 'center',
-        width: '100%',
-        backgroundColor: '#FFFFFF',
-        border: '1px solid #CBD5E1',
-        borderRadius: '12px',
-        padding: '0 12px',
-        minHeight: '46px',
-        boxShadow: '0 1px 2px rgba(15, 23, 42, 0.03)',
-    };
+        const rawInputStyle = {
+            width: '100%',
+            border: 'none',
+            outline: 'none',
+            background: 'transparent',
+            fontSize: '14px',
+            color: '#0A1128',
+            padding: '10px 0',
+            fontFamily: 'inherit',
+        };
 
-    const rawInputStyle = {
-        width: '100%',
-        border: 'none',
-        outline: 'none',
-        background: 'transparent',
-        fontSize: '14px',
-        color: '#0A1128',
-        padding: '10px 0',
-        fontFamily: 'inherit',
-    };
-
-    return (
-        <Box maxW="100%" overflowX="hidden">
-            {/* A. Hero Section — Add Balance to Wallet */}
-            <Box
-                position="relative"
-                overflow="hidden"
-                borderRadius="2xl"
-                borderWidth="1px"
-                borderColor="#DBEAFE"
-                bg="linear-gradient(135deg, #EFF6FF 0%, #DCEBFF 48%, #EEF6FF 100%)"
-                px={{ base: 5, md: 7 }}
-                py={{ base: 5, md: 5 }}
-                mb={6}
-                boxShadow="0 6px 24px rgba(23, 105, 255, 0.08)"
-            >
-                {/* Decorative translucent circles */}
+        return (
+            <Box maxW="100%" overflowX="hidden">
+                {/* A. Hero Section — Add Balance to Wallet */}
                 <Box
-                    position="absolute"
-                    top="-35px"
-                    left="24%"
-                    w="140px"
-                    h="140px"
-                    borderRadius="full"
-                    bg="whiteAlpha.400"
-                    pointerEvents="none"
-                />
-                <Box
-                    position="absolute"
-                    bottom="-45px"
-                    right="18%"
-                    w="160px"
-                    h="160px"
-                    borderRadius="full"
-                    bg="#BFDBFE"
-                    opacity={0.35}
-                    pointerEvents="none"
-                />
-
-                <Flex
-                    align="center"
-                    justify="space-between"
-                    gap={{ base: 4, md: 6 }}
                     position="relative"
-                    zIndex={1}
-                >
-                    <Flex align="center" gap={{ base: 3.5, md: 5 }} minW={0}>
-                        <Box display={{ base: 'none', sm: 'block' }}>
-                            <HeroWalletIllustration />
-                        </Box>
-                        <Flex
-                            display={{ base: 'flex', sm: 'none' }}
-                            w="46px"
-                            h="46px"
-                            borderRadius="14px"
-                            bg="#1769FF"
-                            color="white"
-                            align="center"
-                            justify="center"
-                            flexShrink={0}
-                        >
-                            <WalletIcon size={22} color="white" />
-                        </Flex>
-                        <Box minW={0}>
-                            <Heading
-                                as="h1"
-                                fontSize={{ base: 'xl', md: '2xl' }}
-                                fontWeight="800"
-                                color="#0A1128"
-                                letterSpacing="-0.02em"
-                                lineHeight="1.2"
-                            >
-                                Add Balance to Wallet
-                            </Heading>
-                            <Text fontSize={{ base: 'xs', md: 'sm' }} color="#475569" mt={1.5} maxW="560px">
-                                Instant or manual deposits via bKash, Nagad, Rocket, or direct Bank Transfer.
-                            </Text>
-                        </Box>
-                    </Flex>
-
-                    <Box display={{ base: 'none', md: 'block' }}>
-                        <HeroShieldIllustration />
-                    </Box>
-                </Flex>
-            </Box>
-
-            {/* B. Summary Cards Row */}
-            <Grid templateColumns={{ base: '1fr', lg: 'repeat(3, 1fr)' }} gap={5} mb={6}>
-                {/* Card 1 — Current Wallet Balance (Blue-themed) */}
-                <Box
-                    bg="linear-gradient(155deg, #FFFFFF 55%, #EFF6FF 100%)"
+                    overflow="hidden"
                     borderRadius="2xl"
                     borderWidth="1px"
-                    borderColor="#E2E8F0"
-                    boxShadow="0 4px 20px rgba(15, 23, 42, 0.04)"
-                    p={5}
-                    transition="all 0.2s ease"
-                    _hover={{ boxShadow: '0 8px 24px rgba(23, 105, 255, 0.09)', transform: 'translateY(-1px)' }}
+                    borderColor="#DBEAFE"
+                    bg="linear-gradient(135deg, #EFF6FF 0%, #DCEBFF 48%, #EEF6FF 100%)"
+                    px={{ base: 5, md: 7 }}
+                    py={{ base: 5, md: 5 }}
+                    mb={6}
+                    boxShadow="0 6px 24px rgba(23, 105, 255, 0.08)"
                 >
-                    <HStack gap={4} align="center">
-                        <Flex
-                            w="48px"
-                            h="48px"
-                            borderRadius="xl"
-                            bg="#DBEAFE"
-                            color="#1D4ED8"
-                            align="center"
-                            justify="center"
-                            flexShrink={0}
-                        >
-                            <WalletIcon size={22} color="#1D4ED8" />
-                        </Flex>
-                        <Box minW={0}>
-                            <Text fontSize="xs" fontWeight="700" color="#64748B" textTransform="uppercase" letterSpacing="0.04em">
-                                Current Wallet Balance
-                            </Text>
-                            <Heading size="xl" fontWeight="800" color="#0A1128" mt={0.5} letterSpacing="-0.02em">
-                                {authService.formatCurrency(walletBalance, currency)}
-                            </Heading>
-                        </Box>
-                    </HStack>
-                    <HStack gap={1.5} mt={3.5} pt={3} borderTopWidth="1px" borderColor="#F1F5F9">
-                        <CheckCircleIcon size={14} color="#10B981" />
-                        <Text fontSize="xs" fontWeight="600" color="#475569">
-                            Verified by MySQL Ledger
-                        </Text>
-                    </HStack>
-                </Box>
+                    {/* Decorative translucent circles */}
+                    <Box
+                        position="absolute"
+                        top="-35px"
+                        left="24%"
+                        w="140px"
+                        h="140px"
+                        borderRadius="full"
+                        bg="whiteAlpha.400"
+                        pointerEvents="none"
+                    />
+                    <Box
+                        position="absolute"
+                        bottom="-45px"
+                        right="18%"
+                        w="160px"
+                        h="160px"
+                        borderRadius="full"
+                        bg="#BFDBFE"
+                        opacity={0.35}
+                        pointerEvents="none"
+                    />
 
-                {/* Card 2 — Total Approved Deposits (Green-themed) */}
-                <Box
-                    bg="linear-gradient(155deg, #FFFFFF 55%, #ECFDF5 100%)"
-                    borderRadius="2xl"
-                    borderWidth="1px"
-                    borderColor="#E2E8F0"
-                    boxShadow="0 4px 20px rgba(15, 23, 42, 0.04)"
-                    p={5}
-                    transition="all 0.2s ease"
-                    _hover={{ boxShadow: '0 8px 24px rgba(16, 185, 129, 0.09)', transform: 'translateY(-1px)' }}
-                >
-                    <HStack gap={4} align="center">
-                        <Flex
-                            w="48px"
-                            h="48px"
-                            borderRadius="xl"
-                            bg="#D1FAE5"
-                            color="#059669"
-                            align="center"
-                            justify="center"
-                            flexShrink={0}
-                        >
-                            <DepositIcon size={22} color="#059669" />
-                        </Flex>
-                        <Box minW={0}>
-                            <Text fontSize="xs" fontWeight="700" color="#64748B" textTransform="uppercase" letterSpacing="0.04em">
-                                Total Approved Deposits
-                            </Text>
-                            <Heading size="xl" fontWeight="800" color="#0A1128" mt={0.5} letterSpacing="-0.02em">
-                                {authService.formatCurrency(totalDeposited, currency)}
-                            </Heading>
-                        </Box>
-                    </HStack>
-                    <HStack gap={1.5} mt={3.5} pt={3} borderTopWidth="1px" borderColor="#F1F5F9">
-                        <SecurityIcon size={14} color="#059669" />
-                        <Text fontSize="xs" fontWeight="600" color="#475569">
-                            Lifetime ledger credits
-                        </Text>
-                    </HStack>
-                </Box>
-
-                {/* Card 3 — Pending Reviews (Purple-themed) */}
-                <Box
-                    bg="linear-gradient(155deg, #FFFFFF 55%, #F5F3FF 100%)"
-                    borderRadius="2xl"
-                    borderWidth="1px"
-                    borderColor="#E2E8F0"
-                    boxShadow="0 4px 20px rgba(15, 23, 42, 0.04)"
-                    p={5}
-                    transition="all 0.2s ease"
-                    _hover={{ boxShadow: '0 8px 24px rgba(124, 58, 237, 0.09)', transform: 'translateY(-1px)' }}
-                >
-                    <HStack gap={4} align="center">
-                        <Flex
-                            w="48px"
-                            h="48px"
-                            borderRadius="xl"
-                            bg="#EDE9FE"
-                            color="#7C3AED"
-                            align="center"
-                            justify="center"
-                            flexShrink={0}
-                        >
-                            <StarIcon size={22} color="#7C3AED" />
-                        </Flex>
-                        <Box minW={0}>
-                            <Text fontSize="xs" fontWeight="700" color="#64748B" textTransform="uppercase" letterSpacing="0.04em">
-                                Pending Reviews
-                            </Text>
-                            <Heading size="xl" fontWeight="800" color="#0A1128" mt={0.5} letterSpacing="-0.02em">
-                                {pendingDeposits.length} Requests
-                            </Heading>
-                        </Box>
-                    </HStack>
-                    <HStack gap={1.5} mt={3.5} pt={3} borderTopWidth="1px" borderColor="#F1F5F9">
-                        <SecurityIcon size={14} color="#7C3AED" />
-                        <Text fontSize="xs" fontWeight="600" color="#475569">
-                            Currently under verification
-                        </Text>
-                    </HStack>
-                </Box>
-            </Grid>
-
-            {/* C. Main Two-Column Content Layout */}
-            <Grid
-                templateColumns={{ base: '1fr', lg: '1.65fr 1fr' }}
-                gap={6}
-                alignItems="start"
-                mb={6}
-            >
-                {/* D. Left Column: New Deposit Submission Card */}
-                <Box
-                    bg="white"
-                    borderRadius="2xl"
-                    borderWidth="1px"
-                    borderColor="#E2E8F0"
-                    boxShadow="0 4px 24px rgba(15, 23, 42, 0.04)"
-                    p={{ base: 5, md: 7 }}
-                    minW={0}
-                >
                     <Flex
                         align="center"
-                        gap={3.5}
-                        pb={4}
-                        mb={5}
-                        borderBottomWidth="1px"
-                        borderColor="#F1F5F9"
+                        justify="space-between"
+                        gap={{ base: 4, md: 6 }}
+                        position="relative"
+                        zIndex={1}
                     >
-                        <Flex
-                            w="42px"
-                            h="42px"
-                            borderRadius="xl"
-                            bg="#EFF6FF"
-                            color="#1769FF"
-                            align="center"
-                            justify="center"
-                            flexShrink={0}
-                        >
-                            <WalletIcon size={20} color="#1769FF" />
+                        <Flex align="center" gap={{ base: 3.5, md: 5 }} minW={0}>
+                            <Box display={{ base: 'none', sm: 'block' }}>
+                                <HeroWalletIllustration />
+                            </Box>
+                            <Flex
+                                display={{ base: 'flex', sm: 'none' }}
+                                w="46px"
+                                h="46px"
+                                borderRadius="14px"
+                                bg="#1769FF"
+                                color="white"
+                                align="center"
+                                justify="center"
+                                flexShrink={0}
+                            >
+                                <WalletIcon size={22} color="white" />
+                            </Flex>
+                            <Box minW={0}>
+                                <Heading
+                                    as="h1"
+                                    fontSize={{ base: 'xl', md: '2xl' }}
+                                    fontWeight="800"
+                                    color="#0A1128"
+                                    letterSpacing="-0.02em"
+                                    lineHeight="1.2"
+                                >
+                                    Add Balance to Wallet
+                                </Heading>
+                                <Text fontSize={{ base: 'xs', md: 'sm' }} color="#475569" mt={1.5} maxW="560px">
+                                    Instant or manual deposits via bKash, Nagad, Rocket, or direct Bank Transfer.
+                                </Text>
+                            </Box>
                         </Flex>
-                        <Box>
-                            <Heading as="h2" fontSize="lg" fontWeight="800" color="#0A1128" lineHeight="1.25">
-                                New Deposit Submission
-                            </Heading>
-                            <Text fontSize="xs" color="#64748B" mt={0.5}>
-                                Complete the transfer, then submit your transaction details below.
-                            </Text>
+
+                        <Box display={{ base: 'none', md: 'block' }}>
+                            <HeroShieldIllustration />
                         </Box>
                     </Flex>
-
-                    <form onSubmit={handleSubmit}>
-                        <VStack gap={5} align="stretch">
-                            {/* Payment Method Selector */}
-                            <Box>
-                                <Text fontSize="xs" fontWeight="700" color="#0A1128" mb={2.5}>
-                                    Select Payment Method{' '}
-                                    <Box as="span" color="#EF4444">*</Box>
-                                </Text>
-                                <Grid templateColumns={{ base: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }} gap={3}>
-                                    {displayedGateways.map((gw) => {
-                                        const isSel =
-                                            selectedGateway?.id === gw.id ||
-                                            selectedGateway?.name === gw.name;
-                                        return (
-                                            <Button
-                                                key={gw.id}
-                                                type="button"
-                                                onClick={() => setSelectedGateway(gw)}
-                                                bg={isSel ? '#F8FBFF' : 'white'}
-                                                color="#0A1128"
-                                                borderWidth={isSel ? '2px' : '1px'}
-                                                borderColor={isSel ? '#1769FF' : '#E2E8F0'}
-                                                boxShadow={
-                                                    isSel
-                                                        ? '0 4px 14px rgba(23, 105, 255, 0.14)'
-                                                        : '0 1px 2px rgba(15, 23, 42, 0.03)'
-                                                }
-                                                borderRadius="xl"
-                                                px={2.5}
-                                                py={3}
-                                                h="auto"
-                                                minH="66px"
-                                                display="flex"
-                                                alignItems="center"
-                                                justifyContent="flex-start"
-                                                textAlign="left"
-                                                _hover={{
-                                                    borderColor: isSel ? '#1769FF' : '#94A3B8',
-                                                    bg: isSel ? '#F8FBFF' : '#F8FAFC',
-                                                }}
-                                                transition="all 0.18s ease"
-                                            >
-                                                <HStack gap={2} w="100%" minW={0}>
-                                                    {renderPaymentMethodVisual(gw)}
-                                                    <Box minW={0} flex={1}>
-                                                        <Text fontSize="xs" fontWeight="800" color="#0A1128" lineHeight="1.2" whiteSpace="normal">
-                                                            {gw.name || gw.title}
-                                                        </Text>
-                                                        <Text fontSize="2xs" color="#64748B" fontWeight="600" mt={0.5}>
-                                                            {gw.type || 'Manual'}
-                                                        </Text>
-                                                    </Box>
-                                                </HStack>
-                                            </Button>
-                                        );
-                                    })}
-                                </Grid>
-                            </Box>
-
-                            {/* Gateway Instructions Strip */}
-                            {selectedGateway && (
-                                <Box
-                                    p={3.5}
-                                    bg="#EFF6FF"
-                                    borderRadius="xl"
-                                    borderWidth="1px"
-                                    borderColor="#DBEAFE"
-                                >
-                                    <Flex justify="space-between" align={{ base: 'flex-start', sm: 'center' }} direction={{ base: 'column', sm: 'row' }} gap={3}>
-                                        <Box minW={0}>
-                                            <Text fontSize="xs" fontWeight="800" color="#002147">
-                                                Payment Instructions ({selectedGateway.name || selectedGateway.title})
-                                            </Text>
-                                            <Text fontSize="xs" color="#475569" mt={0.5}>
-                                                {selectedGateway.instruction ||
-                                                    `Please Send Money or Transfer to our official ${selectedGateway.name} account:`}
-                                            </Text>
-                                        </Box>
-                                        <Box
-                                            px={3}
-                                            py={2}
-                                            bg="white"
-                                            borderRadius="lg"
-                                            borderWidth="1px"
-                                            borderColor="#BFDBFE"
-                                            flexShrink={0}
-                                        >
-                                            <Text fontSize="2xs" color="#64748B" fontWeight="600" textTransform="uppercase">
-                                                Account Number / Name
-                                            </Text>
-                                            <Text fontSize="sm" fontWeight="800" color="#1D4ED8">
-                                                {selectedGateway.accountNumber || selectedGateway.number || '01700-123456'}
-                                            </Text>
-                                            {selectedGateway.branch && (
-                                                <Text fontSize="2xs" color="#475569" fontWeight="600">
-                                                    Branch: {selectedGateway.branch}
-                                                </Text>
-                                            )}
-                                        </Box>
-                                    </Flex>
-                                </Box>
-                            )}
-
-                            {/* Amount & TrxID */}
-                            <Grid templateColumns={{ base: '1fr', sm: '1fr 1fr' }} gap={4}>
-                                <Box minW={0}>
-                                    <Text fontSize="xs" fontWeight="700" color="#0A1128" mb={1.5}>
-                                        Deposited Amount (BDT ৳){' '}
-                                        <Box as="span" color="#EF4444">*</Box>
-                                    </Text>
-                                    <Box style={inputRowStyle}>
-                                        <Text
-                                            fontSize="sm"
-                                            fontWeight="800"
-                                            color="#475569"
-                                            mr={2.5}
-                                            flexShrink={0}
-                                            userSelect="none"
-                                        >
-                                            {currency || '৳'}
-                                        </Text>
-                                        <input
-                                            type="number"
-                                            name="amount"
-                                            min="10"
-                                            step="0.01"
-                                            value={amount}
-                                            onChange={(e) => setAmount(e.target.value)}
-                                            placeholder="5000.00"
-                                            style={{
-                                                ...rawInputStyle,
-                                                fontWeight: '700',
-                                            }}
-                                            required
-                                        />
-                                    </Box>
-                                </Box>
-
-                                <Box minW={0}>
-                                    <Text fontSize="xs" fontWeight="700" color="#0A1128" mb={1.5}>
-                                        Transaction ID / TrxID{' '}
-                                        <Box as="span" color="#EF4444">*</Box>
-                                    </Text>
-                                    <Box style={inputRowStyle}>
-                                        <Box mr={2.5}>
-                                            <HashIcon size={16} color="#64748B" />
-                                        </Box>
-                                        <input
-                                            type="text"
-                                            name="transaction_id"
-                                            value={trxId}
-                                            onChange={(e) => setTrxId(e.target.value)}
-                                            placeholder="E.G. 9M8K7L6J5"
-                                            style={{
-                                                ...rawInputStyle,
-                                                textTransform: 'uppercase',
-                                                fontWeight: '600',
-                                            }}
-                                            required
-                                        />
-                                    </Box>
-                                </Box>
-                            </Grid>
-
-                            {/* Payment Receipt / SMS Screenshot */}
-                            <Box>
-                                <Text fontSize="xs" fontWeight="700" color="#0A1128" mb={1.5}>
-                                    Payment Receipt / SMS Screenshot (Optional)
-                                </Text>
-                                <Flex
-                                    align="center"
-                                    justify="space-between"
-                                    gap={3}
-                                    flexWrap="wrap"
-                                    bg="#F8FAFC"
-                                    borderWidth="1px"
-                                    borderColor="#CBD5E1"
-                                    borderRadius="xl"
-                                    px={3.5}
-                                    py={2.5}
-                                >
-                                    <HStack gap={2.5} minW={0} flex={1}>
-                                        <PaperclipIcon size={16} color="#64748B" />
-                                        <input
-                                            type="file"
-                                            name="screenshot"
-                                            accept="image/*"
-                                            onChange={handleScreenshotChange}
-                                            style={{
-                                                fontSize: '13px',
-                                                color: '#475569',
-                                                maxWidth: '100%',
-                                            }}
-                                        />
-                                    </HStack>
-                                    <HStack gap={2} flexShrink={0}>
-                                        {uploadingImage && <Spinner size="xs" color="#1769FF" />}
-                                        {screenshotPath && (
-                                            <Badge colorPalette="green" variant="subtle" fontSize="2xs" px={2.5} py={1} borderRadius="md">
-                                                Receipt Uploaded
-                                            </Badge>
-                                        )}
-                                    </HStack>
-                                </Flex>
-                            </Box>
-
-                            {/* Sender Phone / Notes */}
-                            <Box>
-                                <Text fontSize="xs" fontWeight="700" color="#0A1128" mb={1.5}>
-                                    Sender Phone / Notes
-                                </Text>
-                                <Box style={inputRowStyle}>
-                                    <Box mr={2.5}>
-                                        <PhoneIcon size={16} color="#64748B" />
-                                    </Box>
-                                    <input
-                                        type="text"
-                                        name="notes"
-                                        value={notes}
-                                        onChange={(e) => setNotes(e.target.value)}
-                                        placeholder="e.g. Sent from bKash number 017xxxxxxxx"
-                                        style={rawInputStyle}
-                                    />
-                                </Box>
-                            </Box>
-
-                            {/* Submit Deposit Request */}
-                            <Button
-                                type="submit"
-                                size="lg"
-                                h="50px"
-                                bg="linear-gradient(135deg, #2563EB 0%, #1769FF 100%)"
-                                color="white"
-                                _hover={{
-                                    bg: 'linear-gradient(135deg, #1D4ED8 0%, #1358D8 100%)',
-                                    transform: 'translateY(-1px)',
-                                }}
-                                _active={{ transform: 'translateY(0)' }}
-                                boxShadow="0 8px 20px rgba(23, 105, 255, 0.24)"
-                                loading={submitting}
-                                borderRadius="xl"
-                                fontWeight="800"
-                                fontSize="sm"
-                                mt={1}
-                            >
-                                <SendIcon size={17} color="white" />
-                                <Box as="span" ml={2}>Submit Deposit Request</Box>
-                            </Button>
-                        </VStack>
-                    </form>
                 </Box>
 
-                {/* Right Column: Deposit Verification Policy & Initiate New Deal Banner */}
-                <VStack gap={5} align="stretch" minW={0}>
-                    {/* E. Deposit Verification Policy Card */}
+                {/* B. Summary Cards Row */}
+                <Grid templateColumns={{ base: '1fr', lg: 'repeat(3, 1fr)' }} gap={5} mb={6}>
+                    {/* Card 1 — Current Wallet Balance (Blue-themed) */}
                     <Box
-                        position="relative"
-                        overflow="hidden"
-                        bg="linear-gradient(155deg, #FFFFFF 60%, #ECFDF5 100%)"
+                        bg="linear-gradient(155deg, #FFFFFF 55%, #EFF6FF 100%)"
                         borderRadius="2xl"
                         borderWidth="1px"
                         borderColor="#E2E8F0"
-                        boxShadow="0 4px 24px rgba(15, 23, 42, 0.04)"
-                        p={{ base: 5, md: 6 }}
+                        boxShadow="0 4px 20px rgba(15, 23, 42, 0.04)"
+                        p={5}
+                        transition="all 0.2s ease"
+                        _hover={{ boxShadow: '0 8px 24px rgba(23, 105, 255, 0.09)', transform: 'translateY(-1px)' }}
                     >
-                        <Flex align="center" gap={3} pb={4} mb={4} borderBottomWidth="1px" borderColor="#F1F5F9">
+                        <HStack gap={4} align="center">
                             <Flex
-                                w="40px"
-                                h="40px"
+                                w="48px"
+                                h="48px"
+                                borderRadius="xl"
+                                bg="#DBEAFE"
+                                color="#1D4ED8"
+                                align="center"
+                                justify="center"
+                                flexShrink={0}
+                            >
+                                <WalletIcon size={22} color="#1D4ED8" />
+                            </Flex>
+                            <Box minW={0}>
+                                <Text fontSize="xs" fontWeight="700" color="#64748B" textTransform="uppercase" letterSpacing="0.04em">
+                                    Current Wallet Balance
+                                </Text>
+                                <Heading size="xl" fontWeight="800" color="#0A1128" mt={0.5} letterSpacing="-0.02em">
+                                    {authService.formatCurrency(walletBalance, currency)}
+                                </Heading>
+                            </Box>
+                        </HStack>
+                        <HStack gap={1.5} mt={3.5} pt={3} borderTopWidth="1px" borderColor="#F1F5F9">
+                            <CheckCircleIcon size={14} color="#10B981" />
+                            <Text fontSize="xs" fontWeight="600" color="#475569">
+                                Verified by MySQL Ledger
+                            </Text>
+                        </HStack>
+                    </Box>
+
+                    {/* Card 2 — Total Approved Deposits (Green-themed) */}
+                    <Box
+                        bg="linear-gradient(155deg, #FFFFFF 55%, #ECFDF5 100%)"
+                        borderRadius="2xl"
+                        borderWidth="1px"
+                        borderColor="#E2E8F0"
+                        boxShadow="0 4px 20px rgba(15, 23, 42, 0.04)"
+                        p={5}
+                        transition="all 0.2s ease"
+                        _hover={{ boxShadow: '0 8px 24px rgba(16, 185, 129, 0.09)', transform: 'translateY(-1px)' }}
+                    >
+                        <HStack gap={4} align="center">
+                            <Flex
+                                w="48px"
+                                h="48px"
                                 borderRadius="xl"
                                 bg="#D1FAE5"
                                 color="#059669"
@@ -941,181 +626,598 @@ export const DepositModule = ({ onNavigate }) => {
                                 justify="center"
                                 flexShrink={0}
                             >
-                                <SecurityIcon size={20} color="#059669" />
+                                <DepositIcon size={22} color="#059669" />
+                            </Flex>
+                            <Box minW={0}>
+                                <Text fontSize="xs" fontWeight="700" color="#64748B" textTransform="uppercase" letterSpacing="0.04em">
+                                    Total Approved Deposits
+                                </Text>
+                                <Heading size="xl" fontWeight="800" color="#0A1128" mt={0.5} letterSpacing="-0.02em">
+                                    {authService.formatCurrency(totalDeposited, currency)}
+                                </Heading>
+                            </Box>
+                        </HStack>
+                        <HStack gap={1.5} mt={3.5} pt={3} borderTopWidth="1px" borderColor="#F1F5F9">
+                            <SecurityIcon size={14} color="#059669" />
+                            <Text fontSize="xs" fontWeight="600" color="#475569">
+                                Lifetime ledger credits
+                            </Text>
+                        </HStack>
+                    </Box>
+
+                    {/* Card 3 — Pending Reviews (Purple-themed) */}
+                    <Box
+                        bg="linear-gradient(155deg, #FFFFFF 55%, #F5F3FF 100%)"
+                        borderRadius="2xl"
+                        borderWidth="1px"
+                        borderColor="#E2E8F0"
+                        boxShadow="0 4px 20px rgba(15, 23, 42, 0.04)"
+                        p={5}
+                        transition="all 0.2s ease"
+                        _hover={{ boxShadow: '0 8px 24px rgba(124, 58, 237, 0.09)', transform: 'translateY(-1px)' }}
+                    >
+                        <HStack gap={4} align="center">
+                            <Flex
+                                w="48px"
+                                h="48px"
+                                borderRadius="xl"
+                                bg="#EDE9FE"
+                                color="#7C3AED"
+                                align="center"
+                                justify="center"
+                                flexShrink={0}
+                            >
+                                <StarIcon size={22} color="#7C3AED" />
+                            </Flex>
+                            <Box minW={0}>
+                                <Text fontSize="xs" fontWeight="700" color="#64748B" textTransform="uppercase" letterSpacing="0.04em">
+                                    Pending Reviews
+                                </Text>
+                                <Heading size="xl" fontWeight="800" color="#0A1128" mt={0.5} letterSpacing="-0.02em">
+                                    {pendingDeposits.length} Requests
+                                </Heading>
+                            </Box>
+                        </HStack>
+                        <HStack gap={1.5} mt={3.5} pt={3} borderTopWidth="1px" borderColor="#F1F5F9">
+                            <SecurityIcon size={14} color="#7C3AED" />
+                            <Text fontSize="xs" fontWeight="600" color="#475569">
+                                Currently under verification
+                            </Text>
+                        </HStack>
+                    </Box>
+                </Grid>
+
+                {/* C. Main Two-Column Content Layout */}
+                <Grid
+                    templateColumns={{ base: '1fr', lg: '1.65fr 1fr' }}
+                    gap={6}
+                    alignItems="start"
+                    mb={6}
+                >
+                    {/* D. Left Column: New Deposit Submission Card */}
+                    <Box
+                        bg="white"
+                        borderRadius="2xl"
+                        borderWidth="1px"
+                        borderColor="#E2E8F0"
+                        boxShadow="0 4px 24px rgba(15, 23, 42, 0.04)"
+                        p={{ base: 5, md: 7 }}
+                        minW={0}
+                    >
+                        <Flex
+                            align="center"
+                            gap={3.5}
+                            pb={4}
+                            mb={5}
+                            borderBottomWidth="1px"
+                            borderColor="#F1F5F9"
+                        >
+                            <Flex
+                                w="42px"
+                                h="42px"
+                                borderRadius="xl"
+                                bg="#EFF6FF"
+                                color="#1769FF"
+                                align="center"
+                                justify="center"
+                                flexShrink={0}
+                            >
+                                <WalletIcon size={20} color="#1769FF" />
                             </Flex>
                             <Box>
-                                <Heading as="h2" fontSize="md" fontWeight="800" color="#0A1128" lineHeight="1.25">
-                                    Deposit Verification Policy
+                                <Heading as="h2" fontSize="lg" fontWeight="800" color="#0A1128" lineHeight="1.25">
+                                    New Deposit Submission
                                 </Heading>
                                 <Text fontSize="xs" color="#64748B" mt={0.5}>
-                                    How MigratePay protects funds.
+                                    Complete the transfer, then submit your transaction details below.
                                 </Text>
                             </Box>
                         </Flex>
 
-                        <VStack gap={3.5} align="stretch" position="relative" zIndex={1}>
-                            <HStack gap={3} align="flex-start">
-                                <Box mt={0.5} flexShrink={0}>
-                                    <CheckCircleIcon size={17} color="#059669" />
+                        <form onSubmit={handleSubmit}>
+                            <VStack gap={5} align="stretch">
+                                {/* Payment Method Selector */}
+                                <Box>
+                                    <Text fontSize="xs" fontWeight="700" color="#0A1128" mb={2.5}>
+                                        Select Payment Method{' '}
+                                        <Box as="span" color="#EF4444">*</Box>
+                                    </Text>
+                                    <Grid templateColumns={{ base: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }} gap={3}>
+                                        {displayedGateways.map((gw) => {
+                                            const isSel =
+                                                selectedGateway?.id === gw.id ||
+                                                selectedGateway?.name === gw.name;
+                                            return (
+                                                <Button
+                                                    key={gw.id}
+                                                    type="button"
+                                                    onClick={() => setSelectedGateway(gw)}
+                                                    bg={isSel ? '#F8FBFF' : 'white'}
+                                                    color="#0A1128"
+                                                    borderWidth={isSel ? '2px' : '1px'}
+                                                    borderColor={isSel ? '#1769FF' : '#E2E8F0'}
+                                                    boxShadow={
+                                                        isSel
+                                                            ? '0 4px 14px rgba(23, 105, 255, 0.14)'
+                                                            : '0 1px 2px rgba(15, 23, 42, 0.03)'
+                                                    }
+                                                    borderRadius="xl"
+                                                    px={2.5}
+                                                    py={3}
+                                                    h="auto"
+                                                    minH="66px"
+                                                    display="flex"
+                                                    alignItems="center"
+                                                    justifyContent="flex-start"
+                                                    textAlign="left"
+                                                    _hover={{
+                                                        borderColor: isSel ? '#1769FF' : '#94A3B8',
+                                                        bg: isSel ? '#F8FBFF' : '#F8FAFC',
+                                                    }}
+                                                    transition="all 0.18s ease"
+                                                >
+                                                    <HStack gap={2} w="100%" minW={0}>
+                                                        {renderPaymentMethodVisual(gw)}
+                                                        <Box minW={0} flex={1}>
+                                                            <Text fontSize="xs" fontWeight="800" color="#0A1128" lineHeight="1.2" whiteSpace="normal">
+                                                                {gw.name || gw.title}
+                                                            </Text>
+                                                            <Text fontSize="2xs" color="#64748B" fontWeight="600" mt={0.5}>
+                                                                {gw.type || 'Manual'}
+                                                                {gw.type_label || gw.type || 'Manual'}
+                                                            </Text>
+                                                        </Box>
+                                                    </HStack>
+                                                </Button>
+                                            );
+                                        })}
+                                    </Grid>
                                 </Box>
-                                <Text fontSize="xs" color="#334155" fontWeight="500" lineHeight="1.5">
-                                    Manual deposits are audited and credited within 10–30 minutes.
-                                </Text>
-                            </HStack>
 
-                            <HStack gap={3} align="flex-start">
-                                <Box mt={0.5} flexShrink={0}>
-                                    <CheckCircleIcon size={17} color="#059669" />
+                                {/* Gateway Instructions Strip */}
+                                {selectedGateway && (
+                                    <Box
+                                        p={3.5}
+                                        bg={selectedGateway.status === 'maintenance' ? '#FFFBEB' : '#EFF6FF'}
+                                        borderRadius="xl"
+                                        borderWidth="1px"
+                                        borderColor={selectedGateway.status === 'maintenance' ? '#FDE68A' : '#DBEAFE'}
+                                    >
+                                        {selectedGateway.status === 'maintenance' && (
+                                            <Text fontSize="xs" fontWeight="800" color="#B45309" mb={2}>
+                                                ⚠ {selectedGateway.maintenance_message || `${selectedGateway.name} is temporarily under maintenance.`}
+                                            </Text>
+                                        )}
+                                        <Flex justify="space-between" align={{ base: 'flex-start', sm: 'center' }} direction={{ base: 'column', sm: 'row' }} gap={3}>
+                                            <Box minW={0} flex={1}>
+                                                <Text fontSize="xs" fontWeight="800" color="#002147">
+                                                    Payment Instructions ({selectedGateway.name || selectedGateway.title})
+                                                </Text>
+                                                <Text fontSize="xs" color="#475569" mt={0.5}>
+                                                    {selectedGateway.instructions ||
+                                                        selectedGateway.instruction ||
+                                                        selectedGateway.description ||
+                                                        `Please Send Money or Transfer to our official ${selectedGateway.name || 'payment'} account:`}
+                                                </Text>
+                                                <Text fontSize="11px" color="#1E40AF" fontWeight="700" mt={1.5}>
+                                                    Limits: {currency || '৳'}{selectedGateway.min_deposit || '10'} – {currency || '৳'}{selectedGateway.max_deposit || '500000'} · Fee: {selectedGateway.fee_percentage || '0'}%{Number(selectedGateway.fee_fixed || 0) > 0 ? ` + ৳${selectedGateway.fee_fixed}` : ''}
+                                                </Text>
+                                            </Box>
+
+                                            <HStack gap={2.5} flexShrink={0}>
+                                                {selectedGateway.qr_image_url && (
+                                                    <Box bg="white" p={1.5} borderRadius="lg" borderWidth="1px" borderColor="#BFDBFE">
+                                                        <img
+                                                            src={selectedGateway.qr_image_url}
+                                                            alt="Payment QR"
+                                                            style={{ width: '58px', height: '58px', objectFit: 'contain', borderRadius: '6px' }}
+                                                        />
+                                                    </Box>
+                                                )}
+
+                                                {!selectedGateway.is_automated && (
+                                                    <Box
+                                                        px={3}
+                                                        py={2}
+                                                        bg="white"
+                                                        borderRadius="lg"
+                                                        borderWidth="1px"
+                                                        borderColor="#BFDBFE"
+                                                    >
+                                                        <Text fontSize="2xs" color="#64748B" fontWeight="600" textTransform="uppercase">
+                                                            {selectedGateway.bank_name ? selectedGateway.bank_name : 'Account Number / Name'}
+                                                        </Text>
+                                                        <Text fontSize="sm" fontWeight="800" color="#1D4ED8">
+                                                            {selectedGateway.account_number || selectedGateway.accountNumber || selectedGateway.number || '—'}
+                                                        </Text>
+                                                        {selectedGateway.account_name && (
+                                                            <Text fontSize="2xs" color="#334155" fontWeight="700">
+                                                                {selectedGateway.account_name}
+                                                            </Text>
+                                                        )}
+                                                        {(selectedGateway.branch_name || selectedGateway.branch || selectedGateway.routing_number) && (
+                                                            <Text fontSize="2xs" color="#475569" fontWeight="600">
+                                                                {[selectedGateway.branch_name || selectedGateway.branch, selectedGateway.routing_number ? `Routing: ${selectedGateway.routing_number}` : null].filter(Boolean).join(' · ')}
+                                                            </Text>
+                                                        )}
+                                                    </Box>
+                                                )}
+                                            </HStack>
+                                        </Flex>
+                                    </Box>
+                                )}
+
+                                {/* Amount & TrxID */}
+                                <Grid templateColumns={{ base: '1fr', sm: '1fr 1fr' }} gap={4}>
+                                    <Box minW={0}>
+                                        <Text fontSize="xs" fontWeight="700" color="#0A1128" mb={1.5}>
+                                            Deposited Amount (BDT ৳){' '}
+                                            <Box as="span" color="#EF4444">*</Box>
+                                        </Text>
+                                        <Box style={inputRowStyle}>
+                                            <Text
+                                                fontSize="sm"
+                                                fontWeight="800"
+                                                color="#475569"
+                                                mr={2.5}
+                                                flexShrink={0}
+                                                userSelect="none"
+                                            >
+                                                {currency || '৳'}
+                                            </Text>
+                                            <input
+                                                type="number"
+                                                name="amount"
+                                                min="10"
+                                                step="0.01"
+                                                value={amount}
+                                                onChange={(e) => setAmount(e.target.value)}
+                                                placeholder="5000.00"
+                                                style={{
+                                                    ...rawInputStyle,
+                                                    fontWeight: '700',
+                                                }}
+                                                required
+                                            />
+                                        </Box>
+                                    </Box>
+
+                                    <Box minW={0}>
+                                        <Text fontSize="xs" fontWeight="700" color="#0A1128" mb={1.5}>
+                                            Transaction ID / TrxID{' '}
+                                            <Box as="span" color="#EF4444">*</Box>
+                                            {!selectedGateway?.is_automated && <Box as="span" color="#EF4444">*</Box>}
+                                        </Text>
+                                        <Box style={inputRowStyle}>
+                                            <Box mr={2.5}>
+                                                <HashIcon size={16} color="#64748B" />
+                                            </Box>
+                                            <input
+                                                type="text"
+                                                name="transaction_id"
+                                                value={trxId}
+                                                onChange={(e) => setTrxId(e.target.value)}
+                                                placeholder="E.G. 9M8K7L6J5"
+                                                placeholder={selectedGateway?.is_automated ? 'Auto-generated on checkout' : 'E.G. 9M8K7L6J5'}
+                                                style={{
+                                                    ...rawInputStyle,
+                                                    textTransform: 'uppercase',
+                                                    fontWeight: '600',
+                                                }}
+                                                required
+                                                required={!selectedGateway?.is_automated}
+                                            />
+                                        </Box>
+                                    </Box>
+                                </Grid>
+
+                                {/* Payment Receipt / SMS Screenshot */}
+                                <Box>
+                                    <Text fontSize="xs" fontWeight="700" color="#0A1128" mb={1.5}>
+                                        Payment Receipt / SMS Screenshot (Optional)
+                                    </Text>
+                                    <Flex
+                                        align="center"
+                                        justify="space-between"
+                                        gap={3}
+                                        flexWrap="wrap"
+                                        bg="#F8FAFC"
+                                        borderWidth="1px"
+                                        borderColor="#CBD5E1"
+                                        borderRadius="xl"
+                                        px={3.5}
+                                        py={2.5}
+                                    >
+                                        <HStack gap={2.5} minW={0} flex={1}>
+                                            <PaperclipIcon size={16} color="#64748B" />
+                                            <input
+                                                type="file"
+                                                name="screenshot"
+                                                accept="image/*"
+                                                onChange={handleScreenshotChange}
+                                                style={{
+                                                    fontSize: '13px',
+                                                    color: '#475569',
+                                                    maxWidth: '100%',
+                                                }}
+                                            />
+                                        </HStack>
+                                        <HStack gap={2} flexShrink={0}>
+                                            {uploadingImage && <Spinner size="xs" color="#1769FF" />}
+                                            {screenshotPath && (
+                                                <Badge colorPalette="green" variant="subtle" fontSize="2xs" px={2.5} py={1} borderRadius="md">
+                                                    Receipt Uploaded
+                                                </Badge>
+                                            )}
+                                        </HStack>
+                                    </Flex>
                                 </Box>
-                                <Text fontSize="xs" color="#334155" fontWeight="500" lineHeight="1.5">
-                                    All credited funds receive atomic ledger row protection.
-                                </Text>
-                            </HStack>
 
-                            <HStack gap={3} align="flex-start">
-                                <Box mt={0.5} flexShrink={0}>
-                                    <CheckCircleIcon size={17} color="#059669" />
+                                {/* Sender Phone / Notes */}
+                                <Box>
+                                    <Text fontSize="xs" fontWeight="700" color="#0A1128" mb={1.5}>
+                                        Sender Phone / Notes
+                                    </Text>
+                                    <Box style={inputRowStyle}>
+                                        <Box mr={2.5}>
+                                            <PhoneIcon size={16} color="#64748B" />
+                                        </Box>
+                                        <input
+                                            type="text"
+                                            name="notes"
+                                            value={notes}
+                                            onChange={(e) => setNotes(e.target.value)}
+                                            placeholder="e.g. Sent from bKash number 017xxxxxxxx"
+                                            style={rawInputStyle}
+                                        />
+                                    </Box>
                                 </Box>
-                                <Text fontSize="xs" color="#334155" fontWeight="500" lineHeight="1.5">
-                                    Receipt screenshots are stored in private disks protected by policy authorization.
-                                </Text>
-                            </HStack>
-                        </VStack>
-                    </Box>
 
-                    {/* 5. Bottom Promotional Banner — Ready to Start a New Deal? */}
-                    <Box
-                        position="relative"
-                        overflow="hidden"
-                        borderRadius="2xl"
-                        bg="linear-gradient(135deg, #0F3B82 0%, #1769FF 55%, #3B82F6 100%)"
-                        color="white"
-                        p={6}
-                        boxShadow="0 12px 28px rgba(23, 105, 255, 0.25)"
-                    >
-                        <Box
-                            position="absolute"
-                            top="-25px"
-                            right="-25px"
-                            w="120px"
-                            h="120px"
-                            borderRadius="full"
-                            bg="whiteAlpha.100"
-                            pointerEvents="none"
-                        />
-
-                        <Flex align="center" justify="space-between" gap={4} position="relative" zIndex={1}>
-                            <Box minW={0} flex={1}>
-                                <Heading as="h3" fontSize="lg" fontWeight="800" color="white" lineHeight="1.25">
-                                    Ready to Start a New Deal?
-                                </Heading>
-                                <Text fontSize="xs" color="whiteAlpha.900" mt={2} lineHeight="1.5">
-                                    Create a secure escrow deal and protect your next transaction with MigratePay.
-                                </Text>
-
+                                {/* Submit Deposit Request */}
                                 <Button
-                                    type="button"
-                                    mt={4}
-                                    h="42px"
-                                    px={5}
-                                    bg="white"
-                                    color="#0A1128"
+                                    type="submit"
+                                    size="lg"
+                                    h="50px"
+                                    bg="linear-gradient(135deg, #2563EB 0%, #1769FF 100%)"
+                                    color="white"
+                                    _hover={{
+                                        bg: 'linear-gradient(135deg, #1D4ED8 0%, #1358D8 100%)',
+                                        transform: 'translateY(-1px)',
+                                    }}
+                                    _active={{ transform: 'translateY(0)' }}
+                                    boxShadow="0 8px 20px rgba(23, 105, 255, 0.24)"
+                                    loading={submitting}
                                     borderRadius="xl"
                                     fontWeight="800"
-                                    fontSize="xs"
-                                    boxShadow="0 4px 12px rgba(15, 23, 42, 0.16)"
-                                    _hover={{ bg: '#F8FAFC', transform: 'translateY(-1px)' }}
-                                    _focusVisible={{ outline: 'none', boxShadow: '0 0 0 3px rgba(255, 255, 255, 0.45)' }}
-                                    transition="all 0.18s ease"
-                                    onClick={handleInitiateDealClick}
+                                    fontSize="sm"
+                                    mt={1}
                                 >
-                                    <WalletIcon size={15} color="#1769FF" />
-                                    <Box as="span" mx={2}>Initiate New Deal</Box>
-                                    <ArrowRightIcon size={15} color="#0A1128" />
+                                    <SendIcon size={17} color="white" />
+                                    <Box as="span" ml={2}>Submit Deposit Request</Box>
                                 </Button>
-                            </Box>
+                            </VStack>
+                        </form>
+                    </Box>
 
-                            <Box display={{ base: 'none', sm: 'block' }}>
-                                <BannerEscrowIllustration />
-                            </Box>
+                    {/* Right Column: Deposit Verification Policy & Initiate New Deal Banner */}
+                    <VStack gap={5} align="stretch" minW={0}>
+                        {/* E. Deposit Verification Policy Card */}
+                        <Box
+                            position="relative"
+                            overflow="hidden"
+                            bg="linear-gradient(155deg, #FFFFFF 60%, #ECFDF5 100%)"
+                            borderRadius="2xl"
+                            borderWidth="1px"
+                            borderColor="#E2E8F0"
+                            boxShadow="0 4px 24px rgba(15, 23, 42, 0.04)"
+                            p={{ base: 5, md: 6 }}
+                        >
+                            <Flex align="center" gap={3} pb={4} mb={4} borderBottomWidth="1px" borderColor="#F1F5F9">
+                                <Flex
+                                    w="40px"
+                                    h="40px"
+                                    borderRadius="xl"
+                                    bg="#D1FAE5"
+                                    color="#059669"
+                                    align="center"
+                                    justify="center"
+                                    flexShrink={0}
+                                >
+                                    <SecurityIcon size={20} color="#059669" />
+                                </Flex>
+                                <Box>
+                                    <Heading as="h2" fontSize="md" fontWeight="800" color="#0A1128" lineHeight="1.25">
+                                        Deposit Verification Policy
+                                    </Heading>
+                                    <Text fontSize="xs" color="#64748B" mt={0.5}>
+                                        How MigratePay protects funds.
+                                    </Text>
+                                </Box>
+                            </Flex>
+
+                            <VStack gap={3.5} align="stretch" position="relative" zIndex={1}>
+                                <HStack gap={3} align="flex-start">
+                                    <Box mt={0.5} flexShrink={0}>
+                                        <CheckCircleIcon size={17} color="#059669" />
+                                    </Box>
+                                    <Text fontSize="xs" color="#334155" fontWeight="500" lineHeight="1.5">
+                                        Manual deposits are audited and credited within 10–30 minutes.
+                                    </Text>
+                                </HStack>
+
+                                <HStack gap={3} align="flex-start">
+                                    <Box mt={0.5} flexShrink={0}>
+                                        <CheckCircleIcon size={17} color="#059669" />
+                                    </Box>
+                                    <Text fontSize="xs" color="#334155" fontWeight="500" lineHeight="1.5">
+                                        All credited funds receive atomic ledger row protection.
+                                    </Text>
+                                </HStack>
+
+                                <HStack gap={3} align="flex-start">
+                                    <Box mt={0.5} flexShrink={0}>
+                                        <CheckCircleIcon size={17} color="#059669" />
+                                    </Box>
+                                    <Text fontSize="xs" color="#334155" fontWeight="500" lineHeight="1.5">
+                                        Receipt screenshots are stored in private disks protected by policy authorization.
+                                    </Text>
+                                </HStack>
+                            </VStack>
+                        </Box>
+
+                        {/* 5. Bottom Promotional Banner — Ready to Start a New Deal? */}
+                        <Box
+                            position="relative"
+                            overflow="hidden"
+                            borderRadius="2xl"
+                            bg="linear-gradient(135deg, #0F3B82 0%, #1769FF 55%, #3B82F6 100%)"
+                            color="white"
+                            p={6}
+                            boxShadow="0 12px 28px rgba(23, 105, 255, 0.25)"
+                        >
+                            <Box
+                                position="absolute"
+                                top="-25px"
+                                right="-25px"
+                                w="120px"
+                                h="120px"
+                                borderRadius="full"
+                                bg="whiteAlpha.100"
+                                pointerEvents="none"
+                            />
+
+                            <Flex align="center" justify="space-between" gap={4} position="relative" zIndex={1}>
+                                <Box minW={0} flex={1}>
+                                    <Heading as="h3" fontSize="lg" fontWeight="800" color="white" lineHeight="1.25">
+                                        Ready to Start a New Deal?
+                                    </Heading>
+                                    <Text fontSize="xs" color="whiteAlpha.900" mt={2} lineHeight="1.5">
+                                        Create a secure escrow deal and protect your next transaction with MigratePay.
+                                    </Text>
+
+                                    <Button
+                                        type="button"
+                                        mt={4}
+                                        h="42px"
+                                        px={5}
+                                        bg="white"
+                                        color="#0A1128"
+                                        borderRadius="xl"
+                                        fontWeight="800"
+                                        fontSize="xs"
+                                        boxShadow="0 4px 12px rgba(15, 23, 42, 0.16)"
+                                        _hover={{ bg: '#F8FAFC', transform: 'translateY(-1px)' }}
+                                        _focusVisible={{ outline: 'none', boxShadow: '0 0 0 3px rgba(255, 255, 255, 0.45)' }}
+                                        transition="all 0.18s ease"
+                                        onClick={handleInitiateDealClick}
+                                    >
+                                        <WalletIcon size={15} color="#1769FF" />
+                                        <Box as="span" mx={2}>Initiate New Deal</Box>
+                                        <ArrowRightIcon size={15} color="#0A1128" />
+                                    </Button>
+                                </Box>
+
+                                <Box display={{ base: 'none', sm: 'block' }}>
+                                    <BannerEscrowIllustration />
+                                </Box>
+                            </Flex>
+                        </Box>
+                    </VStack>
+                </Grid>
+
+                {/* Deposit History Card */}
+                <Box
+                    bg="white"
+                    borderRadius="2xl"
+                    borderWidth="1px"
+                    borderColor="#E2E8F0"
+                    boxShadow="0 4px 24px rgba(15, 23, 42, 0.04)"
+                    p={{ base: 5, md: 6 }}
+                >
+                    <Box pb={4} mb={4} borderBottomWidth="1px" borderColor="#F1F5F9">
+                        <Heading as="h2" fontSize="md" fontWeight="800" color="#0A1128">
+                            Deposit History
+                        </Heading>
+                        <Text fontSize="xs" color="#64748B" mt={0.5}>
+                            Your recent deposit submissions and verification statuses.
+                        </Text>
+                    </Box>
+
+                    {loading ? (
+                        <Flex justify="center" align="center" minH="160px">
+                            <Spinner size="md" color="#1769FF" />
                         </Flex>
-                    </Box>
-                </VStack>
-            </Grid>
+                    ) : deposits.length === 0 ? (
+                        <EmptyState
+                            icon={DepositIcon}
+                            title="No deposit requests found"
+                            description="You haven't submitted any deposit requests yet."
+                            minH="180px"
+                        />
+                    ) : (
+                        <Box overflowX="auto">
+                            <table style={{ width: '100%', minWidth: '480px', borderCollapse: 'collapse', fontSize: '13px' }}>
+                                <thead>
+                                    <tr style={{ borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#64748B' }}>
+                                        <th style={{ padding: '10px 12px' }}>Trx ID</th>
+                                        <th style={{ padding: '10px 12px' }}>Method</th>
+                                        <th style={{ padding: '10px 12px' }}>Amount</th>
+                                        <th style={{ padding: '10px 12px' }}>Status</th>
+                                        <th style={{ padding: '10px 12px' }}>Date</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {deposits.map((d) => {
+                                        const st = d.status?.toLowerCase();
+                                        const badgePalette = st === 'approved' ? 'green' : st === 'rejected' ? 'red' : 'yellow';
 
-            {/* Deposit History Card */}
-            <Box
-                bg="white"
-                borderRadius="2xl"
-                borderWidth="1px"
-                borderColor="#E2E8F0"
-                boxShadow="0 4px 24px rgba(15, 23, 42, 0.04)"
-                p={{ base: 5, md: 6 }}
-            >
-                <Box pb={4} mb={4} borderBottomWidth="1px" borderColor="#F1F5F9">
-                    <Heading as="h2" fontSize="md" fontWeight="800" color="#0A1128">
-                        Deposit History
-                    </Heading>
-                    <Text fontSize="xs" color="#64748B" mt={0.5}>
-                        Your recent deposit submissions and verification statuses.
-                    </Text>
+                                        return (
+                                            <tr key={d.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                                                <td style={{ padding: '12px', fontWeight: '700', fontFamily: 'monospace' }}>
+                                                    {d.transaction_id || `DEP-${d.id}`}
+                                                </td>
+                                                <td style={{ padding: '12px' }}>{d.gateway_title || d.gateway}</td>
+                                                <td style={{ padding: '12px', fontWeight: '800', color: '#006A4E' }}>
+                                                    {authService.formatCurrency(d.amount, currency)}
+                                                </td>
+                                                <td style={{ padding: '12px' }}>
+                                                    <Badge colorPalette={badgePalette} variant="subtle" fontSize="2xs" px={2} py={0.5} borderRadius="md">
+                                                        {d.status}
+                                                    </Badge>
+                                                </td>
+                                                <td style={{ padding: '12px', color: '#64748B', fontSize: '12px' }}>
+                                                    {new Date(d.created_at).toLocaleDateString()}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </Box>
+                    )}
                 </Box>
-
-                {loading ? (
-                    <Flex justify="center" align="center" minH="160px">
-                        <Spinner size="md" color="#1769FF" />
-                    </Flex>
-                ) : deposits.length === 0 ? (
-                    <EmptyState
-                        icon={DepositIcon}
-                        title="No deposit requests found"
-                        description="You haven't submitted any deposit requests yet."
-                        minH="180px"
-                    />
-                ) : (
-                    <Box overflowX="auto">
-                        <table style={{ width: '100%', minWidth: '480px', borderCollapse: 'collapse', fontSize: '13px' }}>
-                            <thead>
-                                <tr style={{ borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#64748B' }}>
-                                    <th style={{ padding: '10px 12px' }}>Trx ID</th>
-                                    <th style={{ padding: '10px 12px' }}>Method</th>
-                                    <th style={{ padding: '10px 12px' }}>Amount</th>
-                                    <th style={{ padding: '10px 12px' }}>Status</th>
-                                    <th style={{ padding: '10px 12px' }}>Date</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {deposits.map((d) => {
-                                    const st = d.status?.toLowerCase();
-                                    const badgePalette = st === 'approved' ? 'green' : st === 'rejected' ? 'red' : 'yellow';
-
-                                    return (
-                                        <tr key={d.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                                            <td style={{ padding: '12px', fontWeight: '700', fontFamily: 'monospace' }}>
-                                                {d.transaction_id || `DEP-${d.id}`}
-                                            </td>
-                                            <td style={{ padding: '12px' }}>{d.gateway_title || d.gateway}</td>
-                                            <td style={{ padding: '12px', fontWeight: '800', color: '#006A4E' }}>
-                                                {authService.formatCurrency(d.amount, currency)}
-                                            </td>
-                                            <td style={{ padding: '12px' }}>
-                                                <Badge colorPalette={badgePalette} variant="subtle" fontSize="2xs" px={2} py={0.5} borderRadius="md">
-                                                    {d.status}
-                                                </Badge>
-                                            </td>
-                                            <td style={{ padding: '12px', color: '#64748B', fontSize: '12px' }}>
-                                                {new Date(d.created_at).toLocaleDateString()}
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </Box>
-                )}
             </Box>
-        </Box>
-    );
-};
+        );
+    };
 
-export default DepositModule;
+    export default DepositModule;

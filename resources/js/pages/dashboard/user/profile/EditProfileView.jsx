@@ -15,6 +15,8 @@ import {
 import { userProfileApi } from '../../../../services/dashboardApi';
 import { toaster } from '../../../../components/feedback/toaster';
 import { ConfirmationDialog } from '../../../../components/common/ConfirmationDialog';
+import { MigratePayDatePicker } from '../../../../components/common/MigratePayCalendar';
+import { getTodayString } from '../../../../utils/calendarDate';
 import {
     PlusIcon,
     TrashIcon,
@@ -404,12 +406,13 @@ export const EditProfileView = ({
                             </Box>
                             <Box>
                                 <Text fontSize="xs" fontWeight="700" color="#0A1128" mb={1}>Date of Birth (Private)</Text>
-                                <Input
+                                <MigratePayDatePicker
                                     size="sm"
-                                    type="date"
                                     borderRadius="xl"
+                                    placeholder="Select date of birth"
+                                    maxDate={getTodayString()}
                                     value={form.date_of_birth}
-                                    onChange={(e) => setForm({ ...form, date_of_birth: e.target.value })}
+                                    onChange={(val) => setForm({ ...form, date_of_birth: val })}
                                 />
                             </Box>
                             <Box>

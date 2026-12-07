@@ -1,407 +1,482 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
     Box,
     Flex,
-    Heading,
+    SimpleGrid,
+    HStack,
+    VStack,
     Text,
     Button,
-    Badge,
-    VStack,
-    HStack,
     Input,
-    Select,
+    Badge,
     Spinner,
+    Table,
+    Portal,
 } from '@chakra-ui/react';
-import { adminApi } from '../../../services/adminApi';
-import { DashboardCard } from '../../../components/common/DashboardCard';
+import adminApi from '../../../services/adminApi';
+import { toaster } from '../../../components/feedback/toaster';
+import { AdminKpiCard, formatMoney, formatShortDate, exportRowsToCsv } from '../../../components/admin/AdminUiPrimitives';
+import {
+    TagIcon,
+    PlusIcon,
+    SearchIcon,
+    EyeIcon,
+    EditIcon,
+    CopyIcon,
+    TrashIcon,
+    CheckCircleIcon,
+    ClockIcon,
+    AlertCircleIcon,
+    AnalyticsIcon,
+    DownloadIcon,
+    PauseIcon,
+    PlayIcon,
+    RefreshIcon,
+} from '../../../components/common/Icons';
 
-export const CouponsModule = () => {
+const CouponHeroGiftSvg = () => (
+    <svg width="104" height="74" viewBox="0 0 104 74" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="24" y="26" width="54" height="36" rx="10" fill="#A855F7" stroke="#E9D5FF" strokeWidth="1.5" />
+        <rect x="20" y="18" width="62" height="12" rx="5" fill="#7C3AED" />
+        <rect x="47" y="18" width="8" height="44" fill="#FACC15" />
+        <path d="M46 18C38 18 36 8 44 8C49 8 51 14 51 18" stroke="#FACC15" strokeWidth="3.5" strokeLinecap="round" />
+        <path d="M56 18C64 18 66 8 58 8C53 8 51 14 51 18" stroke="#FACC15" strokeWidth="3.5" strokeLinecap="round" />
+        <circle cx="84" cy="24" r="4" fill="#FDE047" />
+        <circle cx="16" cy="48" r="3" fill="#93C5FD" />
+    </svg>
+);
+
+const CouponThumb = ({ coupon }) => {
+    const type = coupon.discount_type;
+    const bg = type === 'fee_waiver'
+        ? 'linear-gradient(135deg, #4F46E5 0%, #7C3AED 100%)'
+        : type === 'fixed'
+            ? 'linear-gradient(135deg, #0F172A 0%, #1D4ED8 100%)'
+            : 'linear-gradient(135deg, #1E1B4B 0%, #3730A3 100%)';
+
+    const label = type === 'fee_waiver'
+        ? 'FEE WAIVED'
+        : type === 'fixed'
+            ? `৳${Number(coupon.discount_value || 0)} OFF`
+            : `${Number(coupon.discount_value || 0)}% OFF`;
+
+    return (
+        <Flex w="108px" h="44px" borderRadius="xl" background={bg} color="white" px={2.5} align="center" justify="space-between" boxShadow="0 4px 10px rgba(15,23,42,0.14)" flexShrink={0}>
+            <Box minW={0}>
+                <Text fontSize="11px" fontWeight="900" color="#FACC15" lineHeight="1.1">{label}</Text>
+                <Text fontSize="9px" fontWeight="600" color="whiteAlpha.850" truncate>{coupon.code}</Text>
+            </Box>
+            <TagIcon size={14} color="#FDE047" />
+        </Flex>
+    );
+};
+
+const CouponStatusBadge = ({ status }) => {
+    const map = {
+        active: { label: 'Active', bg: '#ECFDF3', color: '#027A48', border: '#ABEFC6', dot: '#12B76A' },
+        scheduled: { label: 'Scheduled', bg: '#FFFAEB', color: '#B54708', border: '#FEDF89', dot: '#F79009' },
+        expired: { label: 'Expired', bg: '#FEF3F2', color: '#B42318', border: '#FECDCA', dot: '#F04438' },
+        depleted: { label: 'Depleted', bg: '#FEF3F2', color: '#B42318', border: '#FECDCA', dot: '#F04438' },
+        paused: { label: 'Paused', bg: '#F2F4F7', color: '#475467', border: '#E4E7EC', dot: '#667085' },
+        disabled: { label: 'Draft', bg: '#EFF6FF', color: '#175CD3', border: '#B2DDFF', dot: '#155EEF' },
+    };
+    const st = map[status] || map.disabled;
+    return (
+        <Badge display="inline-flex" alignItems="center" gap={1.5} bg={st.bg} color={st.color} borderWidth="1px" borderColor={st.border} borderRadius="full" px={2.5} py={0.5} fontSize="11px" fontWeight="700" textTransform="none">
+            <Box w="6px" h="6px" borderRadius="full" bg={st.dot} />
+            {st.label}
+        </Badge>
+    );
+};
+
+export const CouponsModule = ({ onOpenEditor, onOpenAnalytics, onViewCouponAnalytics }) => {
     const [coupons, setCoupons] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [search, setSearch] = useState('');
-    const [isModalOpen, setIsModalOpen] = useState(false);
-    const [editingCoupon, setEditingCoupon] = useState(null);
-    const [formData, setFormData] = useState({
-        code: '',
-        discount_type: 'percentage',
-        discount_value: '',
-        total_usage_limit: 100,
-        usage_per_user: 1,
-        expiry_date: '',
-        is_active: 1,
+    const [summary, setSummary] = useState({
+        total_coupons: 0,
+        active_coupons: 0,
+        scheduled_coupons: 0,
+        expired_coupons: 0,
+        draft_coupons: 0,
+        paused_coupons: 0,
+        total_uses: 0,
+        total_discount_given: '0.00',
+        total_deals_using_coupons: 0,
     });
-    const [submitting, setSubmitting] = useState(false);
-    const [feedback, setFeedback] = useState(null);
+    const [loading, setLoading] = useState(true);
 
-    const fetchCoupons = async () => {
+    const [statusTab, setStatusTab] = useState('all');
+    const [search, setSearch] = useState('');
+    const [typeFilter, setTypeFilter] = useState('all');
+    const [sortBy, setSortBy] = useState('newest');
+    const [page, setPage] = useState(1);
+    const pageSize = 8;
+    const [deletingCoupon, setDeletingCoupon] = useState(null);
+    const [busyId, setBusyId] = useState(null);
+
+    const fetchCoupons = useCallback(async () => {
         setLoading(true);
         try {
-            const data = await adminApi.getCoupons();
-            if (data && Array.isArray(data.coupons)) {
-                setCoupons(data.coupons);
-            } else if (Array.isArray(data)) {
-                setCoupons(data);
-            }
+            const res = await adminApi.getCoupons({
+                search: search.trim() || undefined,
+                status: statusTab !== 'all' ? statusTab : undefined,
+                discount_type: typeFilter !== 'all' ? typeFilter : undefined,
+                sort: sortBy,
+            });
+            setCoupons(res.coupons || []);
+            if (res.summary) setSummary(res.summary);
+            setPage(1);
         } catch (err) {
-            console.error('Failed to fetch coupons:', err);
+            toaster.error({ title: 'Load Failed', description: err?.response?.data?.message || 'Unable to load coupons.' });
         } finally {
             setLoading(false);
         }
-    };
+    }, [search, statusTab, typeFilter, sortBy]);
 
     useEffect(() => {
         fetchCoupons();
-    }, []);
+    }, [fetchCoupons]);
 
-    const openCreateModal = () => {
-        setEditingCoupon(null);
-        setFormData({
-            code: '',
-            discount_type: 'percentage',
-            discount_value: '10',
-            total_usage_limit: 100,
-            usage_per_user: 1,
-            expiry_date: '',
-            is_active: 1,
-        });
-        setIsModalOpen(true);
-    };
-
-    const openEditModal = (c) => {
-        setEditingCoupon(c);
-        setFormData({
-            code: c.code || '',
-            discount_type: c.discount_type || 'percentage',
-            discount_value: c.discount_value || '',
-            total_usage_limit: c.total_usage_limit || 100,
-            usage_per_user: c.usage_per_user || 1,
-            expiry_date: c.expiry_date ? c.expiry_date.split('T')[0] : '',
-            is_active: c.is_active !== undefined ? (c.is_active ? 1 : 0) : 1,
-        });
-        setIsModalOpen(true);
-    };
-
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        setSubmitting(true);
+    const handleDuplicate = async (c) => {
+        setBusyId(c.id);
         try {
-            if (editingCoupon) {
-                await adminApi.updateCoupon(editingCoupon.id, formData);
-                setFeedback({ type: 'success', text: `Coupon "${formData.code}" updated.` });
-            } else {
-                await adminApi.createCoupon(formData);
-                setFeedback({ type: 'success', text: `Coupon "${formData.code}" created.` });
-            }
-            setIsModalOpen(false);
-            await fetchCoupons();
+            await adminApi.duplicateCoupon(c.id);
+            toaster.success({ title: 'Coupon Duplicated', description: `"${c.code}" cloned as inactive draft.` });
+            fetchCoupons();
         } catch (err) {
-            setFeedback({
-                type: 'error',
-                text: err.response?.data?.message || 'Failed to save coupon.',
-            });
+            toaster.error({ title: 'Duplicate Failed', description: err?.response?.data?.message || 'Unable to duplicate coupon.' });
         } finally {
-            setSubmitting(false);
+            setBusyId(null);
         }
     };
 
-    const handleDelete = async (id, code) => {
-        if (!window.confirm(`Delete coupon "${code}"?`)) return;
+    const handleToggle = async (c) => {
+        setBusyId(c.id);
         try {
-            await adminApi.deleteCoupon(id);
-            setFeedback({ type: 'success', text: `Coupon "${code}" deleted.` });
-            await fetchCoupons();
+            await adminApi.toggleCouponStatus(c.id);
+            toaster.success({ title: 'Status Updated', description: `Coupon "${c.code}" state toggled.` });
+            fetchCoupons();
         } catch (err) {
-            setFeedback({
-                type: 'error',
-                text: err.response?.data?.message || 'Failed to delete coupon.',
-            });
+            toaster.error({ title: 'Update Failed', description: err?.response?.data?.message || 'Unable to change status.' });
+        } finally {
+            setBusyId(null);
         }
     };
 
-    const filtered = coupons.filter((c) =>
-        c.code?.toLowerCase().includes(search.toLowerCase())
-    );
+    const handleConfirmDelete = async () => {
+        if (!deletingCoupon) return;
+        setBusyId(deletingCoupon.id);
+        try {
+            const res = await adminApi.deleteCoupon(deletingCoupon.id);
+            toaster.success({ title: res.archived ? 'Coupon Archived' : 'Coupon Deleted', description: res.message });
+            setDeletingCoupon(null);
+            fetchCoupons();
+        } catch (err) {
+            toaster.error({ title: 'Action Failed', description: err?.response?.data?.message || 'Unable to delete coupon.' });
+        } finally {
+            setBusyId(null);
+        }
+    };
+
+    const handleExport = () => {
+        const headers = ['Code', 'Name', 'Type', 'Discount Value', 'Usages', 'Max Usage', 'Status', 'Total Discount Granted'];
+        const rows = coupons.map((c) => [
+            c.code,
+            c.name || c.code,
+            c.discount_type,
+            c.discount_value,
+            c.current_usage ?? 0,
+            c.total_usage_limit ?? 'Unlimited',
+            c.status,
+            c.total_discount_sum ?? '0.00',
+        ]);
+        exportRowsToCsv(`migratepay-coupons-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+        toaster.success({ title: 'Exported', description: `${rows.length} coupon record(s) exported.` });
+    };
+
+    const totalPages = Math.max(1, Math.ceil(coupons.length / pageSize));
+    const paged = useMemo(() => coupons.slice((page - 1) * pageSize, page * pageSize), [coupons, page]);
 
     return (
-        <VStack gap={6} align="stretch" pb={12}>
-            {feedback && (
-                <Box
-                    p={4}
-                    borderRadius="xl"
-                    bg={feedback.type === 'success' ? '#ECFDF5' : '#FEF2F2'}
-                    borderWidth="1px"
-                    borderColor={feedback.type === 'success' ? '#10B981' : '#EF4444'}
-                    color={feedback.type === 'success' ? '#065F46' : '#991B1B'}
-                    fontSize="sm"
-                    fontWeight="600"
-                >
-                    <Flex justify="space-between" align="center">
-                        <Text>{feedback.text}</Text>
-                        <Button size="xs" variant="ghost" onClick={() => setFeedback(null)} color="inherit">
-                            ✕
-                        </Button>
-                    </Flex>
-                </Box>
-            )}
-
-            <DashboardCard
-                title="Promotional Fee Coupons"
-                subtitle="Offer fee waivers and commission discounts to attract high-volume escrow clients"
-                headerAction={
-                    <Button
-                        size="sm"
-                        bg="#1769FF"
-                        color="white"
-                        _hover={{ bg: '#0D52D6' }}
-                        onClick={openCreateModal}
-                        borderRadius="lg"
-                    >
-                        + Create Coupon
-                    </Button>
-                }
+        <Box maxW="1440px" mx="auto" spaceY={5}>
+            {/* Top Gradient Hero Banner */}
+            <Box
+                position="relative"
+                overflow="hidden"
+                borderRadius="2xl"
+                bg="linear-gradient(125deg, #4338CA 0%, #6366F1 52%, #2563EB 100%)"
+                px={{ base: 5, md: 7 }}
+                py={{ base: 5, md: 6 }}
+                color="white"
+                boxShadow="0 10px 28px rgba(79, 70, 229, 0.24)"
             >
-                <Box mb={4} maxW="360px">
-                    <Input
-                        placeholder="Search promo code..."
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        fontSize="sm"
-                        borderRadius="lg"
-                        borderColor="gray.300"
-                    />
-                </Box>
+                <Flex direction={{ base: 'column', md: 'row' }} align={{ base: 'flex-start', md: 'center' }} justify="space-between" gap={4}>
+                    <Flex align="center" gap={{ base: 4, md: 5 }}>
+                        <Box display={{ base: 'none', sm: 'block' }}><CouponHeroGiftSvg /></Box>
+                        <Box>
+                            <Text fontSize={{ base: 'xl', md: '2xl' }} fontWeight="900">Promotional Coupons</Text>
+                            <Text fontSize={{ base: 'xs', md: 'sm' }} color="whiteAlpha.900" mt={1}>
+                                Create, target, and audit platform-fee discount codes across escrow deals.
+                            </Text>
+                        </Box>
+                    </Flex>
+                    <HStack gap={2.5} flexWrap="wrap">
+                        <Button
+                            variant="outline"
+                            borderColor="whiteAlpha.500"
+                            color="white"
+                            fontWeight="700"
+                            size="sm"
+                            h="42px"
+                            borderRadius="xl"
+                            _hover={{ bg: 'whiteAlpha.200' }}
+                            onClick={() => onOpenAnalytics?.()}
+                        >
+                            <HStack gap={1.5}><AnalyticsIcon size={15} /><Text>Analytics</Text></HStack>
+                        </Button>
+                        <Button
+                            bg="white"
+                            color="#4338CA"
+                            fontWeight="800"
+                            fontSize="sm"
+                            px={5}
+                            h="42px"
+                            borderRadius="xl"
+                            _hover={{ bg: '#F8FAFC' }}
+                            onClick={() => onOpenEditor?.(null)}
+                        >
+                            <HStack gap={1.5}><PlusIcon size={16} /><Text>Create New Coupon</Text></HStack>
+                        </Button>
+                    </HStack>
+                </Flex>
+            </Box>
+
+            {/* 5 Authoritative KPI Overview Cards */}
+            <SimpleGrid columns={{ base: 2, md: 3, xl: 5 }} gap={3.5}>
+                <AdminKpiCard
+                    label="Total Coupons"
+                    value={summary.total_coupons}
+                    subLabel={`${summary.draft_coupons} drafts • ${summary.total_deals_using_coupons} deals`}
+                    icon={<TagIcon size={18} />}
+                    iconBg="#155EEF"
+                    gradient="linear-gradient(145deg, #EFF6FF 0%, #FFFFFF 84%)"
+                    borderColor="#DBEAFE"
+                    waveColor="#3B82F6"
+                    onClick={() => setStatusTab('all')}
+                />
+                <AdminKpiCard
+                    label="Active Coupons"
+                    value={summary.active_coupons}
+                    icon={<CheckCircleIcon size={18} />}
+                    iconBg="#12B76A"
+                    gradient="linear-gradient(145deg, #ECFDF3 0%, #FFFFFF 84%)"
+                    borderColor="#D1FADF"
+                    waveColor="#10B981"
+                    onClick={() => setStatusTab('active')}
+                />
+                <AdminKpiCard
+                    label="Scheduled Coupons"
+                    value={summary.scheduled_coupons}
+                    icon={<ClockIcon size={18} />}
+                    iconBg="#F79009"
+                    gradient="linear-gradient(145deg, #FFFAEB 0%, #FFFFFF 84%)"
+                    borderColor="#FEDF89"
+                    waveColor="#F59E0B"
+                    onClick={() => setStatusTab('scheduled')}
+                />
+                <AdminKpiCard
+                    label="Expired / Depleted"
+                    value={summary.expired_coupons}
+                    icon={<AlertCircleIcon size={18} />}
+                    iconBg="#7C3AED"
+                    gradient="linear-gradient(145deg, #F5F3FF 0%, #FFFFFF 84%)"
+                    borderColor="#E9D5FF"
+                    waveColor="#8B5CF6"
+                    onClick={() => setStatusTab('expired')}
+                />
+                <AdminKpiCard
+                    label="Total Discounts Granted"
+                    value={formatMoney(summary.total_discount_given)}
+                    subLabel={`${summary.total_uses} redemptions`}
+                    icon={<AnalyticsIcon size={18} />}
+                    iconBg="#059669"
+                    gradient="linear-gradient(145deg, #ECFDF5 0%, #FFFFFF 84%)"
+                    borderColor="#A7F3D0"
+                    waveColor="#10B981"
+                    onClick={() => onOpenAnalytics?.()}
+                />
+            </SimpleGrid>
+
+            {/* Filter & Table Card */}
+            <Box bg="white" borderRadius="2xl" borderWidth="1px" borderColor="#E5EAF2" p={{ base: 4, md: 5 }} boxShadow="0 2px 12px rgba(15,23,42,0.03)">
+                <Flex justify="space-between" align="center" gap={3} flexWrap="wrap" mb={4}>
+                    <HStack gap={1.5} bg="#F8FAFC" p={1} borderRadius="xl" borderWidth="1px" borderColor="#E5EAF2" flexWrap="wrap">
+                        {[
+                            { id: 'all', label: `All (${summary.total_coupons})` },
+                            { id: 'active', label: `Active (${summary.active_coupons})` },
+                            { id: 'scheduled', label: `Scheduled (${summary.scheduled_coupons})` },
+                            { id: 'expired', label: `Expired (${summary.expired_coupons})` },
+                            { id: 'draft', label: `Draft (${summary.draft_coupons})` },
+                        ].map((tab) => (
+                            <Button
+                                key={tab.id}
+                                size="xs"
+                                h="32px"
+                                px={3}
+                                borderRadius="lg"
+                                bg={statusTab === tab.id ? '#155EEF' : 'transparent'}
+                                color={statusTab === tab.id ? 'white' : '#475467'}
+                                fontWeight="700"
+                                onClick={() => setStatusTab(tab.id)}
+                            >
+                                {tab.label}
+                            </Button>
+                        ))}
+                    </HStack>
+
+                    <HStack gap={2} flexWrap="wrap">
+                        <Box position="relative" w={{ base: '100%', sm: '200px' }}>
+                            <Box position="absolute" left={3} top="50%" transform="translateY(-50%)" color="#667085"><SearchIcon size={14} /></Box>
+                            <Input pl={8} h="36px" size="sm" borderRadius="xl" placeholder="Search coupons..." value={search} onChange={(e) => setSearch(e.target.value)} />
+                        </Box>
+                        <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} style={{ height: '36px', padding: '0 10px', borderRadius: '10px', border: '1px solid #D0D5DD', fontSize: '12px', fontWeight: 600 }}>
+                            <option value="all">All Types</option>
+                            <option value="percentage">Percentage</option>
+                            <option value="fixed">Fixed Amount</option>
+                            <option value="fee_waiver">Fee Waiver</option>
+                        </select>
+                        <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} style={{ height: '36px', padding: '0 10px', borderRadius: '10px', border: '1px solid #D0D5DD', fontSize: '12px', fontWeight: 600 }}>
+                            <option value="newest">Newest First</option>
+                            <option value="usage">Most Used</option>
+                            <option value="highest">Highest Value</option>
+                            <option value="oldest">Oldest First</option>
+                        </select>
+                        <Button size="sm" h="36px" variant="outline" borderRadius="xl" onClick={handleExport} title="Export CSV">
+                            <HStack gap={1}><DownloadIcon size={14} /><Text>Export</Text></HStack>
+                        </Button>
+                        <Button size="sm" h="36px" variant="outline" borderRadius="xl" onClick={fetchCoupons} title="Refresh">
+                            <RefreshIcon size={14} />
+                        </Button>
+                    </HStack>
+                </Flex>
 
                 {loading ? (
-                    <Flex justify="center" align="center" py={12}>
-                        <Spinner size="lg" color="#1769FF" />
+                    <Flex py={14} justify="center" align="center" gap={3}>
+                        <Spinner color="#155EEF" />
+                        <Text fontSize="sm" color="#475467" fontWeight="600">Loading fee coupons...</Text>
                     </Flex>
-                ) : filtered.length === 0 ? (
-                    <Box textAlign="center" py={12} color="gray.500">
-                        <Text fontSize="lg" fontWeight="700">No Active Promotional Codes</Text>
-                        <Text fontSize="sm" mt={1}>Generate a discount code to incentivize platform deal volume.</Text>
-                    </Box>
+                ) : paged.length === 0 ? (
+                    <Flex direction="column" align="center" py={14} bg="#F8FAFC" borderRadius="2xl" borderWidth="1px" borderStyle="dashed" borderColor="#CBD5E1" textAlign="center">
+                        <TagIcon size={28} color="#94A3B8" />
+                        <Text fontSize="md" fontWeight="800" color="#101828" mt={2}>No Coupons Found</Text>
+                        <Text fontSize="xs" color="#667085" mt={1}>Create a percentage, fixed, or full fee-waiver coupon for MigratePay escrow fees.</Text>
+                        <Button mt={4} bg="#155EEF" color="white" borderRadius="xl" onClick={() => onOpenEditor?.(null)}>+ Create New Coupon</Button>
+                    </Flex>
                 ) : (
-                    <Box overflowX="auto">
-                        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                            <thead>
-                                <tr style={{ borderBottom: '1px solid #E2E8F0', backgroundColor: '#F8FAFC' }}>
-                                    <th style={{ padding: '12px 16px', fontSize: '11px', fontWeight: '800', color: '#64748B', textTransform: 'uppercase' }}>Promo Code</th>
-                                    <th style={{ padding: '12px 16px', fontSize: '11px', fontWeight: '800', color: '#64748B', textTransform: 'uppercase' }}>Discount</th>
-                                    <th style={{ padding: '12px 16px', fontSize: '11px', fontWeight: '800', color: '#64748B', textTransform: 'uppercase' }}>Usage Limit</th>
-                                    <th style={{ padding: '12px 16px', fontSize: '11px', fontWeight: '800', color: '#64748B', textTransform: 'uppercase' }}>Expires</th>
-                                    <th style={{ padding: '12px 16px', fontSize: '11px', fontWeight: '800', color: '#64748B', textTransform: 'uppercase' }}>Status</th>
-                                    <th style={{ padding: '12px 16px', fontSize: '11px', fontWeight: '800', color: '#64748B', textTransform: 'uppercase' }}>Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {filtered.map((c) => (
-                                    <tr key={c.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                                        <td style={{ padding: '14px 16px' }}>
-                                            <Badge
-                                                bg="#EFF6FF"
-                                                color="#1E40AF"
-                                                fontSize="sm"
-                                                px={2.5}
-                                                py={1}
-                                                borderRadius="md"
-                                                fontFamily="mono"
-                                                fontWeight="800"
-                                            >
-                                                {c.code}
-                                            </Badge>
-                                        </td>
-                                        <td style={{ padding: '14px 16px', fontWeight: '700', color: '#0A1128' }}>
-                                            {c.discount_type === 'percentage'
-                                                ? `${c.discount_value}% OFF`
-                                                : `৳ ${Number(c.discount_value).toLocaleString()} OFF`}
-                                        </td>
-                                        <td style={{ padding: '14px 16px', fontSize: 'xs', color: 'gray.600' }}>
-                                            {c.used_count || 0} / {c.total_usage_limit || '∞'} uses
-                                        </td>
-                                        <td style={{ padding: '14px 16px', fontSize: 'xs', color: 'gray.600' }}>
-                                            {c.expiry_date ? new Date(c.expiry_date).toLocaleDateString() : 'Never'}
-                                        </td>
-                                        <td style={{ padding: '14px 16px' }}>
-                                            <Badge
-                                                bg={c.is_active ? '#DEF7EC' : '#FEE2E2'}
-                                                color={c.is_active ? '#03543F' : '#991B1B'}
-                                                fontSize="xs"
-                                                px={2}
-                                                py={0.5}
-                                                borderRadius="md"
-                                                fontWeight="700"
-                                            >
-                                                {c.is_active ? 'Active' : 'Inactive'}
-                                            </Badge>
-                                        </td>
-                                        <td style={{ padding: '14px 16px' }}>
-                                            <HStack gap={2}>
-                                                <Button
-                                                    size="xs"
-                                                    variant="outline"
-                                                    borderColor="gray.300"
-                                                    onClick={() => openEditModal(c)}
-                                                >
-                                                    Edit
-                                                </Button>
-                                                <Button
-                                                    size="xs"
-                                                    colorScheme="red"
-                                                    variant="ghost"
-                                                    color="#DC2626"
-                                                    onClick={() => handleDelete(c.id, c.code)}
-                                                >
-                                                    Delete
-                                                </Button>
-                                            </HStack>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
+                    <Box overflowX="auto" borderWidth="1px" borderColor="#E5EAF2" borderRadius="xl">
+                        <Table.Root size="sm">
+                            <Table.Header bg="#F8FAFC">
+                                <Table.Row>
+                                    <Table.ColumnHeader py={3} fontSize="11px" fontWeight="800" color="#475467">COUPON</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} fontSize="11px" fontWeight="800" color="#475467">NAME & CODE</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} fontSize="11px" fontWeight="800" color="#475467">TYPE</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} fontSize="11px" fontWeight="800" color="#475467">USAGE</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} fontSize="11px" fontWeight="800" color="#475467">VALIDITY</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} fontSize="11px" fontWeight="800" color="#475467">STATUS</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} fontSize="11px" fontWeight="800" color="#475467">DISCOUNTS</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} fontSize="11px" fontWeight="800" color="#475467" textAlign="right">ACTIONS</Table.ColumnHeader>
+                                </Table.Row>
+                            </Table.Header>
+                            <Table.Body>
+                                {paged.map((c) => {
+                                    const validity = c.start_date || c.expiry_date
+                                        ? `${c.start_date ? formatShortDate(c.start_date) : 'Now'} – ${c.expiry_date ? formatShortDate(c.expiry_date) : 'Open'}`
+                                        : 'No Expiry';
+                                    return (
+                                        <Table.Row key={c.id} _hover={{ bg: '#F8FAFC' }}>
+                                            <Table.Cell py={3}><CouponThumb coupon={c} /></Table.Cell>
+                                            <Table.Cell py={3}>
+                                                <Text fontSize="xs" fontWeight="900" fontFamily="mono" color="#155EEF">{c.code}</Text>
+                                                <Text fontSize="xs" fontWeight="700" color="#101828">{c.name || c.description || 'Platform Fee Offer'}</Text>
+                                            </Table.Cell>
+                                            <Table.Cell py={3}>
+                                                <Badge bg={c.discount_type === 'fee_waiver' ? '#F5F3FF' : c.discount_type === 'fixed' ? '#EFF8FF' : '#ECFDF3'} color={c.discount_type === 'fee_waiver' ? '#6D28D9' : c.discount_type === 'fixed' ? '#175CD3' : '#027A48'} borderRadius="full" px={2.5} py={0.5} fontSize="11px" fontWeight="700">
+                                                    {c.discount_type === 'fee_waiver' ? 'Fee Waiver' : c.discount_type === 'fixed' ? 'Fixed Amount' : 'Percentage'}
+                                                </Badge>
+                                            </Table.Cell>
+                                            <Table.Cell py={3} fontSize="xs" fontWeight="700" color="#344054">
+                                                {c.current_usage ?? 0} / {c.total_usage_limit ?? '∞'}
+                                            </Table.Cell>
+                                            <Table.Cell py={3} fontSize="11px" color="#475467" whiteSpace="nowrap">{validity}</Table.Cell>
+                                            <Table.Cell py={3}><CouponStatusBadge status={c.status} /></Table.Cell>
+                                            <Table.Cell py={3} fontSize="xs" fontWeight="800" color="#027A48">
+                                                {formatMoney(c.total_discount_sum || 0)}
+                                            </Table.Cell>
+                                            <Table.Cell py={3} textAlign="right">
+                                                <HStack justify="flex-end" gap={1.5}>
+                                                    <Button size="xs" variant="outline" borderRadius="lg" title="View Coupon Analytics" aria-label="View Analytics" onClick={() => onViewCouponAnalytics?.(c.id)}>
+                                                        <EyeIcon size={14} />
+                                                    </Button>
+                                                    <Button size="xs" variant="outline" borderRadius="lg" title="Edit Coupon" aria-label="Edit Coupon" onClick={() => onOpenEditor?.(c.id)}>
+                                                        <EditIcon size={14} />
+                                                    </Button>
+                                                    <Button size="xs" variant="outline" borderRadius="lg" title="Duplicate Coupon" aria-label="Duplicate Coupon" disabled={busyId === c.id} onClick={() => handleDuplicate(c)}>
+                                                        <CopyIcon size={14} />
+                                                    </Button>
+                                                    <Button size="xs" variant="outline" borderRadius="lg" title={c.is_active ? 'Pause Coupon' : 'Activate Coupon'} aria-label="Toggle Status" disabled={busyId === c.id} onClick={() => handleToggle(c)}>
+                                                        {c.is_active ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
+                                                    </Button>
+                                                    <Button size="xs" bg="#FEF3F2" color="#D92D20" borderRadius="lg" title="Archive / Delete Coupon" aria-label="Delete Coupon" onClick={() => setDeletingCoupon(c)}>
+                                                        <TrashIcon size={14} />
+                                                    </Button>
+                                                </HStack>
+                                            </Table.Cell>
+                                        </Table.Row>
+                                    );
+                                })}
+                            </Table.Body>
+                        </Table.Root>
                     </Box>
                 )}
-            </DashboardCard>
 
-            {/* Modal */}
-            {isModalOpen && (
-                <Box
-                    position="fixed"
-                    top="0"
-                    left="0"
-                    right="0"
-                    bottom="0"
-                    bg="blackAlpha.600"
-                    zIndex="9999"
-                    display="flex"
-                    alignItems="center"
-                    justifyContent="center"
-                    p={4}
-                >
-                    <Box bg="white" borderRadius="2xl" maxW="480px" w="100%" p={6} boxShadow="2xl">
-                        <Flex justify="space-between" align="center" mb={4}>
-                            <Heading size="md" color="#0A1128">
-                                {editingCoupon ? 'Edit Coupon' : 'Create Promotional Coupon'}
-                            </Heading>
-                            <Button size="sm" variant="ghost" onClick={() => setIsModalOpen(false)}>
-                                ✕
+                <Flex justify="space-between" align="center" mt={4} pt={3} borderTopWidth="1px" borderColor="#F1F5F9">
+                    <Text fontSize="xs" color="#667085" fontWeight="600">
+                        Showing {coupons.length === 0 ? 0 : (page - 1) * pageSize + 1} to {Math.min(page * pageSize, coupons.length)} of {coupons.length} coupons
+                    </Text>
+                    <HStack gap={1.5}>
+                        <Button size="xs" variant="outline" borderRadius="lg" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>‹</Button>
+                        {Array.from({ length: Math.min(5, totalPages) }).map((_, i) => (
+                            <Button key={i + 1} size="xs" borderRadius="lg" bg={page === i + 1 ? '#155EEF' : 'white'} color={page === i + 1 ? 'white' : '#344054'} borderWidth="1px" borderColor={page === i + 1 ? '#155EEF' : '#D0D5DD'} onClick={() => setPage(i + 1)}>
+                                {i + 1}
                             </Button>
-                        </Flex>
+                        ))}
+                        <Button size="xs" variant="outline" borderRadius="lg" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>›</Button>
+                    </HStack>
+                </Flex>
+            </Box>
 
-                        <form onSubmit={handleSubmit}>
-                            <VStack gap={4} align="stretch">
-                                <Box>
-                                    <Text fontSize="xs" fontWeight="700" color="gray.700" mb={1}>
-                                        Coupon Code *
-                                    </Text>
-                                    <Input
-                                        placeholder="e.g. LAUNCH50 or SUMMER2026"
-                                        value={formData.code}
-                                        onChange={(e) =>
-                                            setFormData({ ...formData, code: e.target.value.toUpperCase() })
-                                        }
-                                        borderRadius="lg"
-                                        fontFamily="mono"
-                                        fontWeight="700"
-                                        required
-                                    />
-                                </Box>
-
-                                <Flex gap={3}>
-                                    <Box flex={1}>
-                                        <Text fontSize="xs" fontWeight="700" color="gray.700" mb={1}>
-                                            Type
-                                        </Text>
-                                        <select
-                                            style={{
-                                                width: '100%',
-                                                padding: '8px 12px',
-                                                borderRadius: '8px',
-                                                border: '1px solid #CBD5E1',
-                                                fontSize: '14px',
-                                            }}
-                                            value={formData.discount_type}
-                                            onChange={(e) =>
-                                                setFormData({ ...formData, discount_type: e.target.value })
-                                            }
-                                        >
-                                            <option value="percentage">Percentage (%)</option>
-                                            <option value="fixed">Fixed BDT (৳)</option>
-                                        </select>
-                                    </Box>
-                                    <Box flex={1}>
-                                        <Text fontSize="xs" fontWeight="700" color="gray.700" mb={1}>
-                                            Value *
-                                        </Text>
-                                        <Input
-                                            type="number"
-                                            placeholder="10"
-                                            value={formData.discount_value}
-                                            onChange={(e) =>
-                                                setFormData({ ...formData, discount_value: e.target.value })
-                                            }
-                                            borderRadius="lg"
-                                            required
-                                        />
-                                    </Box>
-                                </Flex>
-
-                                <Flex gap={3}>
-                                    <Box flex={1}>
-                                        <Text fontSize="xs" fontWeight="700" color="gray.700" mb={1}>
-                                            Total Uses Limit
-                                        </Text>
-                                        <Input
-                                            type="number"
-                                            value={formData.total_usage_limit}
-                                            onChange={(e) =>
-                                                setFormData({ ...formData, total_usage_limit: e.target.value })
-                                            }
-                                            borderRadius="lg"
-                                        />
-                                    </Box>
-                                    <Box flex={1}>
-                                        <Text fontSize="xs" fontWeight="700" color="gray.700" mb={1}>
-                                            Expiry Date
-                                        </Text>
-                                        <Input
-                                            type="date"
-                                            value={formData.expiry_date}
-                                            onChange={(e) =>
-                                                setFormData({ ...formData, expiry_date: e.target.value })
-                                            }
-                                            borderRadius="lg"
-                                        />
-                                    </Box>
-                                </Flex>
-
-                                <Flex justify="flex-end" gap={3} mt={4}>
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        onClick={() => setIsModalOpen(false)}
-                                        borderRadius="lg"
-                                    >
-                                        Cancel
-                                    </Button>
-                                    <Button
-                                        size="sm"
-                                        bg="#1769FF"
-                                        color="white"
-                                        _hover={{ bg: '#0D52D6' }}
-                                        type="submit"
-                                        isLoading={submitting}
-                                        borderRadius="lg"
-                                    >
-                                        {editingCoupon ? 'Update Coupon' : 'Create Coupon'}
-                                    </Button>
-                                </Flex>
-                            </VStack>
-                        </form>
-                    </Box>
-                </Box>
+            {deletingCoupon && (
+                <Portal>
+                    <Flex position="fixed" inset={0} zIndex={1600} bg="rgba(15,23,42,0.55)" align="center" justify="center" p={4} onClick={() => setDeletingCoupon(null)}>
+                        <Box bg="white" borderRadius="2xl" maxW="440px" w="full" p={6} onClick={(e) => e.stopPropagation()}>
+                            <Text fontSize="md" fontWeight="800" color="#101828">
+                                {(deletingCoupon.current_usage || 0) > 0 ? 'Archive Redeemed Coupon?' : 'Delete Coupon?'}
+                            </Text>
+                            <Text fontSize="xs" color="#475467" mt={2}>
+                                {(deletingCoupon.current_usage || 0) > 0
+                                    ? `"${deletingCoupon.code}" has ${deletingCoupon.current_usage} redemption(s). Archiving disables new redemptions while preserving all historical deal and financial transaction records.`
+                                    : `Permanently delete unused coupon "${deletingCoupon.code}"?`}
+                            </Text>
+                            <HStack justify="flex-end" gap={2} mt={5}>
+                                <Button size="sm" variant="outline" borderRadius="xl" onClick={() => setDeletingCoupon(null)}>Cancel</Button>
+                                <Button size="sm" bg="#D92D20" color="white" borderRadius="xl" onClick={handleConfirmDelete} disabled={busyId === deletingCoupon.id}>
+                                    {(deletingCoupon.current_usage || 0) > 0 ? 'Archive Safely' : 'Delete Coupon'}
+                                </Button>
+                            </HStack>
+                        </Box>
+                    </Flex>
+                </Portal>
             )}
-        </VStack>
+        </Box>
     );
 };
 

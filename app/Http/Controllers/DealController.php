@@ -26,6 +26,7 @@ class DealController extends Controller
         $coupon = $request->query('coupon');
         $sellerPct = (string)$request->query('seller_pct', '0');
         $buyerPct = (string)$request->query('buyer_pct', '0');
+        $categoryId = $request->filled('category_id') ? (int)$request->query('category_id') : null;
 
         $result = $this->dealService->calculateCharge(
             $amount,
@@ -33,7 +34,8 @@ class DealController extends Controller
             $coupon,
             Auth::user(),
             $sellerPct,
-            $buyerPct
+            $buyerPct,
+            $categoryId
         );
 
         return response()->json(array_merge([

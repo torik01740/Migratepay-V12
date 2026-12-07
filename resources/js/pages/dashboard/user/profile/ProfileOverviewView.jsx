@@ -13,6 +13,8 @@ import {
     Textarea,
 } from '@chakra-ui/react';
 import { UserAvatar } from '../../../../components/common/UserAvatar';
+import { MigratePayDatePicker } from '../../../../components/common/MigratePayCalendar';
+import { getTodayString } from '../../../../utils/calendarDate';
 import { userProfileApi } from '../../../../services/dashboardApi';
 import { toaster } from '../../../../components/feedback/toaster';
 import {
@@ -655,6 +657,11 @@ export const ProfileOverviewView = ({
                                 <Text fontSize="xs" color="#B91C1C" lineHeight="1.5">
                                     {user?.rejection_reason || 'Verification documents were declined by administrator.'}
                                 </Text>
+                                {user?.verification_note && (
+                                    <Text fontSize="xs" color="#991B1B" fontWeight="600" mt={1.5}>
+                                        Message: {user.verification_note}
+                                    </Text>
+                                )}
                                 <Text fontSize="2xs" color="#7F1D1D" mt={2}>
                                     You can resubmit immediately using your saved details and document, or update them before resubmitting.
                                 </Text>
@@ -867,13 +874,14 @@ export const ProfileOverviewView = ({
                                 <Grid templateColumns={{ base: '1fr', sm: '1fr 1fr' }} gap={3}>
                                     <Box>
                                         <Text fontSize="xs" fontWeight="700" color="#0A1128" mb={1}>Date of Birth *</Text>
-                                        <Input
+                                        <MigratePayDatePicker
                                             size="sm"
-                                            type="date"
                                             borderRadius="xl"
+                                            placeholder="Select date of birth"
+                                            maxDate={getTodayString()}
+                                            clearable={false}
                                             value={verifyForm.date_of_birth}
-                                            onChange={(e) => setVerifyForm({ ...verifyForm, date_of_birth: e.target.value })}
-                                            required
+                                            onChange={(val) => setVerifyForm({ ...verifyForm, date_of_birth: val })}
                                         />
                                     </Box>
                                     <Box>

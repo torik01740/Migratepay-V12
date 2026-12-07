@@ -15,6 +15,7 @@ import {
 } from '@chakra-ui/react';
 import adminApi from '../../../services/adminApi';
 import { toaster } from '../../../components/feedback/toaster';
+import { MigratePayDateRangePicker } from '../../../components/common/MigratePayCalendar';
 import {
     AdminHeroBanner,
     AdminKpiCard,
@@ -511,21 +512,49 @@ export const ProjectSubmissionModule = ({ initialProjectId = null, onNavigate })
                                 <Input size="sm" type="number" bg="white" borderRadius="lg" value={maxAmount} onChange={(e) => setMaxAmount(e.target.value)} placeholder="Max" />
                             </Box>
                         </HStack>
-                        <Box>
-                            <Text fontSize="11px" fontWeight="700" color="#475467" mb={1}>Created From</Text>
-                            <Input size="sm" type="date" bg="white" borderRadius="lg" value={createdFrom} onChange={(e) => setCreatedFrom(e.target.value)} />
+                        <Box gridColumn={{ base: 'span 1', sm: 'span 2' }}>
+                            <Text fontSize="11px" fontWeight="700" color="#475467" mb={1}>Created Date Range</Text>
+                            <MigratePayDateRangePicker
+                                w="100%"
+                                size="sm"
+                                bg="white"
+                                borderRadius="lg"
+                                align="left"
+                                placeholder="Any Created Date"
+                                preset={createdFrom || createdTo ? 'custom' : 'all'}
+                                dateFrom={createdFrom}
+                                dateTo={createdTo}
+                                onApply={({ preset, dateFrom: f, dateTo: t }) => {
+                                    setCreatedFrom(preset === 'all' ? '' : f);
+                                    setCreatedTo(preset === 'all' ? '' : t);
+                                }}
+                                onClear={() => {
+                                    setCreatedFrom('');
+                                    setCreatedTo('');
+                                }}
+                            />
                         </Box>
-                        <Box>
-                            <Text fontSize="11px" fontWeight="700" color="#475467" mb={1}>Created To</Text>
-                            <Input size="sm" type="date" bg="white" borderRadius="lg" value={createdTo} onChange={(e) => setCreatedTo(e.target.value)} />
-                        </Box>
-                        <Box>
-                            <Text fontSize="11px" fontWeight="700" color="#475467" mb={1}>Completed From</Text>
-                            <Input size="sm" type="date" bg="white" borderRadius="lg" value={completedFrom} onChange={(e) => setCompletedFrom(e.target.value)} />
-                        </Box>
-                        <Box>
-                            <Text fontSize="11px" fontWeight="700" color="#475467" mb={1}>Completed To</Text>
-                            <Input size="sm" type="date" bg="white" borderRadius="lg" value={completedTo} onChange={(e) => setCompletedTo(e.target.value)} />
+                        <Box gridColumn={{ base: 'span 1', sm: 'span 2' }}>
+                            <Text fontSize="11px" fontWeight="700" color="#475467" mb={1}>Completed Date Range</Text>
+                            <MigratePayDateRangePicker
+                                w="100%"
+                                size="sm"
+                                bg="white"
+                                borderRadius="lg"
+                                align="right"
+                                placeholder="Any Completed Date"
+                                preset={completedFrom || completedTo ? 'custom' : 'all'}
+                                dateFrom={completedFrom}
+                                dateTo={completedTo}
+                                onApply={({ preset, dateFrom: f, dateTo: t }) => {
+                                    setCompletedFrom(preset === 'all' ? '' : f);
+                                    setCompletedTo(preset === 'all' ? '' : t);
+                                }}
+                                onClear={() => {
+                                    setCompletedFrom('');
+                                    setCompletedTo('');
+                                }}
+                            />
                         </Box>
                     </SimpleGrid>
                 )}

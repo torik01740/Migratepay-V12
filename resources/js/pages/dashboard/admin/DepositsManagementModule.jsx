@@ -17,6 +17,7 @@ import {
 } from '@chakra-ui/react';
 import adminApi from '../../../services/adminApi';
 import { toaster } from '../../../components/feedback/toaster';
+import { MigratePayDateRangePicker } from '../../../components/common/MigratePayCalendar';
 import {
     AdminHeroBanner,
     AdminKpiCard,
@@ -469,16 +470,28 @@ export const DepositsManagementModule = ({ onNavigate }) => {
                                 <Input size="sm" type="number" bg="white" borderRadius="lg" value={maxAmount} onChange={(e) => setMaxAmount(e.target.value)} />
                             </Box>
                         </HStack>
-                        <HStack gap={2} align="flex-end">
-                            <Box flex="1">
-                                <Text fontSize="11px" fontWeight="700" color="#475467" mb={1}>From Date</Text>
-                                <Input size="sm" type="date" bg="white" borderRadius="lg" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
-                            </Box>
-                            <Box flex="1">
-                                <Text fontSize="11px" fontWeight="700" color="#475467" mb={1}>To Date</Text>
-                                <Input size="sm" type="date" bg="white" borderRadius="lg" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
-                            </Box>
-                        </HStack>
+                        <Box>
+                            <Text fontSize="11px" fontWeight="700" color="#475467" mb={1}>Submission Date Range</Text>
+                            <MigratePayDateRangePicker
+                                w="100%"
+                                size="sm"
+                                bg="white"
+                                borderRadius="lg"
+                                align="right"
+                                placeholder="All Dates"
+                                preset={dateFrom || dateTo ? 'custom' : 'all'}
+                                dateFrom={dateFrom}
+                                dateTo={dateTo}
+                                onApply={({ preset, dateFrom: f, dateTo: t }) => {
+                                    setDateFrom(preset === 'all' ? '' : f);
+                                    setDateTo(preset === 'all' ? '' : t);
+                                }}
+                                onClear={() => {
+                                    setDateFrom('');
+                                    setDateTo('');
+                                }}
+                            />
+                        </Box>
                         <Flex align="center" gap={2} gridColumn={{ md: '1 / -1' }}>
                             <input id="dep-long-pending" type="checkbox" checked={longPendingOnly} onChange={(e) => setLongPendingOnly(e.target.checked)} />
                             <label htmlFor="dep-long-pending" style={{ fontSize: '12px', fontWeight: 700, color: '#B54708', cursor: 'pointer' }}>

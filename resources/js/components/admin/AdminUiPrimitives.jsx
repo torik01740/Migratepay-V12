@@ -103,7 +103,7 @@ export const AdminKpiCard = ({
                     <Text fontSize="xs" fontWeight="700" color="#475467" letterSpacing="0.01em">
                         {label}
                     </Text>
-                    <Text fontSize={{ base: 'xl', xl: '2xl' }} fontWeight="900" color="#101828" lineHeight="1.15" mt={0.5}>
+                    <Text fontSize={{ base: 'md', xl: 'lg' }} fontWeight="900" color="#101828" lineHeight="1.2" mt={0.5}>
                         {value}
                     </Text>
                     {subLabel && (

@@ -37,6 +37,7 @@ export const financeApi = {
             headers: { 'Content-Type': 'multipart/form-data' },
         }).then((res) => res.data),
     getGateways: () => api.get('/api/public/gateway-settings').then((res) => res.data),
+    initiateCheckout: (data) => api.post('/api/payments/checkout', data).then((res) => res.data),
     getWithdrawals: () => api.get('/api/withdrawals').then((res) => res.data),
     submitWithdrawal: (data) => api.post('/api/withdrawals', data).then((res) => res.data),
     getWithdrawalMethods: () => api.get('/api/withdrawal-methods').then((res) => res.data),

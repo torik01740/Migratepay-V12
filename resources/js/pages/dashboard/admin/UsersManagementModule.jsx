@@ -1,615 +1,634 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
     Box,
     Flex,
-    Grid,
+    SimpleGrid,
     HStack,
     VStack,
     Text,
-    Heading,
     Button,
-    Badge,
     Input,
-    Spinner,
     Textarea,
+    Badge,
+    Spinner,
+    Table,
+    Portal,
 } from '@chakra-ui/react';
 import { useAuth } from '../../../hooks/useAuth';
 import adminApi from '../../../services/adminApi';
-import authService from '../../../services/auth';
-import { PageHeader } from '../../../components/common/PageHeader';
-import { DashboardCard } from '../../../components/common/DashboardCard';
-import { EmptyState } from '../../../components/common/EmptyState';
 import { toaster } from '../../../components/feedback/toaster';
-import { AdminConnectModal } from '../../../components/connect/AdminConnectModal';
+import { AdminKpiCard, formatMoney, formatShortDate } from '../../../components/admin/AdminUiPrimitives';
+import { UserProfileWorkspace } from './UserProfileWorkspace';
 import {
     UsersIcon,
     CheckCircleIcon,
-    AlertCircleIcon,
+    PauseIcon,
+    VerifiedBadgeIcon,
+    ClockIcon,
+    BanIcon,
+    DownloadIcon,
+    SearchIcon,
+    FilterIcon,
+    RefreshIcon,
+    MoreVerticalIcon,
     CloseIcon,
-    ChatIcon,
 } from '../../../components/common/Icons';
 
-export const UsersManagementModule = () => {
-    const { user: currentAdmin, currency } = useAuth();
-    const [users, setUsers] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [search, setSearch] = useState('');
-    const [statusFilter, setStatusFilter] = useState('All');
-    const [kycFilter, setKycFilter] = useState('All');
-    const [selectedUser, setSelectedUser] = useState(null);
-    const [verifyingUser, setVerifyingUser] = useState(null);
-    const [rejectionReason, setRejectionReason] = useState('');
-    const [actionLoading, setActionLoading] = useState(false);
-    const [connectInspectUser, setConnectInspectUser] = useState(null);
+const DirectoryHeroIllustration = () => (
+    <svg width="112" height="68" viewBox="0 0 112 68" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="34" cy="24" r="11" fill="#93C5FD" />
+        <path d="M16 56C16 44 24 38 34 38C44 38 52 44 52 56" fill="#60A5FA" />
+        <circle cx="78" cy="24" r="11" fill="#A7F3D0" />
+        <path d="M60 56C60 44 68 38 78 38C88 38 96 44 96 56" fill="#34D399" />
+        <circle cx="56" cy="20" r="14" fill="white" />
+        <path d="M33 58C33 43 43 36 56 36C69 36 79 43 79 58" fill="#E0E7FF" />
+    </svg>
+);
 
-    const canInspectCommunications = ['admin', 'co-admin', 'co_admin', 'support', 'support-team'].includes(
+const INITIAL_FILTERS = {
+    search: '',
+    status: 'All',
+    kyc_status: 'All',
+    user_type: 'all',
+    with_deals: 'all',
+    registration: 'all',
+    min_balance: '',
+    max_balance: '',
+    min_completion: '',
+    role: 'All',
+    sort: 'newest',
+    per_page: 10,
+    page: 1,
+};
+
+export const UsersManagementModule = () => {
+    const { user: currentAdmin } = useAuth();
+    const isReadOnlySupport = ['support', 'support-team', 'editorial', 'editorial-team'].includes(
         String(currentAdmin?.role || '').toLowerCase().replace(/\s+/g, '-')
     );
 
-    const fetchUsers = async () => {
+    const [activeUserId, setActiveUserId] = useState(null);
+    const [activeUserTab, setActiveUserTab] = useState('overview');
+
+    const [users, setUsers] = useState([]);
+    const [summary, setSummary] = useState({
+        total_users: 0,
+        active_users: 0,
+        suspended_users: 0,
+        banned_users: 0,
+        verified_users: 0,
+        pending_kyc: 0,
+        rejected_kyc: 0,
+        unverified_users: 0,
+        new_registrations: 0,
+    });
+    const [pagination, setPagination] = useState({ total: 0, per_page: 10, current_page: 1, last_page: 1 });
+    const [loading, setLoading] = useState(true);
+
+    const [filters, setFilters] = useState(INITIAL_FILTERS);
+    const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+
+    const [selectedIds, setSelectedIds] = useState([]);
+    const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
+    const [bulkModal, setBulkModal] = useState(null); // { action, title }
+    const [bulkReason, setBulkReason] = useState('');
+    const [runningBulk, setRunningBulk] = useState(false);
+
+    const [rowMenuId, setRowMenuId] = useState(null);
+    const [rowStatusModal, setRowStatusModal] = useState(null); // { user, nextStatus }
+    const [rowStatusReason, setRowStatusReason] = useState('');
+
+    const loadDirectory = useCallback(async () => {
         setLoading(true);
         try {
-            const data = await adminApi.getUsers();
-            if (data.success && Array.isArray(data.users)) {
-                setUsers(data.users);
-            }
-        } catch (e) {
-            console.error('Failed to fetch users:', e);
-            toaster.create({
-                title: 'Error Loading Users',
-                description: 'Unable to retrieve user directory from backend.',
-                type: 'error',
+            const res = await adminApi.getUsers({
+                search: filters.search || undefined,
+                status: filters.status !== 'All' ? filters.status : undefined,
+                kyc_status: filters.kyc_status !== 'All' ? filters.kyc_status : undefined,
+                user_type: filters.user_type !== 'all' ? filters.user_type : undefined,
+                with_deals: filters.with_deals !== 'all' ? filters.with_deals : undefined,
+                registration: filters.registration !== 'all' ? filters.registration : undefined,
+                min_balance: filters.min_balance || undefined,
+                max_balance: filters.max_balance || undefined,
+                min_completion: filters.min_completion || undefined,
+                role: filters.role !== 'All' ? filters.role : undefined,
+                sort: filters.sort,
+                per_page: filters.per_page,
+                page: filters.page,
             });
+            setUsers(res.users || []);
+            if (res.summary) setSummary(res.summary);
+            if (res.pagination) setPagination(res.pagination);
+        } catch (err) {
+            toaster.error({ title: 'Directory Load Failed', description: err?.response?.data?.message || 'Unable to fetch registered users.' });
         } finally {
             setLoading(false);
         }
-    };
+    }, [filters]);
 
     useEffect(() => {
-        fetchUsers();
-    }, []);
+        const t = setTimeout(() => loadDirectory(), 200);
+        return () => clearTimeout(t);
+    }, [loadDirectory]);
 
-    const handleStatusToggle = async (targetUser) => {
-        const newStatus = targetUser.status === 'Active' ? 'Suspended' : 'Active';
-        if (!window.confirm(`Are you sure you want to change status of ${targetUser.email} to ${newStatus}?`)) {
-            return;
-        }
+    const openProfile = (uid, tab = 'overview') => {
+        setRowMenuId(null);
+        setActiveUserTab(tab);
+        setActiveUserId(uid);
+    };
 
-        setActionLoading(true);
-        try {
-            const data = await adminApi.updateUserStatus(targetUser.id, newStatus);
-            if (data.success) {
-                toaster.create({
-                    title: `User ${newStatus}`,
-                    description: `Account for ${targetUser.email} is now ${newStatus}.`,
-                    type: 'info',
-                });
-                fetchUsers();
-            }
-        } catch (e) {
-            console.error(e);
-            toaster.create({
-                title: 'Status Update Failed',
-                description: 'Server rejected user status change.',
-                type: 'error',
-            });
-        } finally {
-            setActionLoading(false);
+    const toggleSelectAll = () => {
+        if (selectedIds.length === users.length && users.length > 0) {
+            setSelectedIds([]);
+        } else {
+            setSelectedIds(users.map((u) => u.id));
         }
     };
 
-    const handleVerificationDecision = async (status) => {
-        if (!verifyingUser) return;
-        if (status === 'REJECTED' && !rejectionReason.trim()) {
-            toaster.create({
-                title: 'Rejection Reason Required',
-                description: 'Please enter a clear explanation before rejecting this verification submission.',
-                type: 'warning',
-            });
+    const toggleSelectOne = (uid) => {
+        setSelectedIds((prev) => (prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]));
+    };
+
+    const handleQuickRowStatus = async () => {
+        if (!rowStatusModal) return;
+        const { user: target, nextStatus } = rowStatusModal;
+        if (['Suspended', 'Banned'].includes(nextStatus) && !rowStatusReason.trim()) {
+            toaster.error({ title: 'Reason Required', description: `Please specify a reason for ${nextStatus}.` });
             return;
         }
-        setActionLoading(true);
         try {
-            const data = await adminApi.updateUserVerification(
-                verifyingUser.id,
-                status,
-                status === 'REJECTED' ? rejectionReason.trim() : ''
-            );
-            if (data.success) {
-                toaster.create({
-                    title: `KYC ${status === 'VERIFIED' ? 'Approved' : 'Rejected'}`,
-                    description: `User ${verifyingUser.email} KYC status updated.`,
-                    type: status === 'VERIFIED' ? 'success' : 'warning',
-                });
-                setVerifyingUser(null);
-                setRejectionReason('');
-                fetchUsers();
-            }
-        } catch (e) {
-            console.error(e);
-            toaster.create({
-                title: 'Decision Error',
-                description: 'Failed to record KYC verification decision.',
-                type: 'error',
-            });
-        } finally {
-            setActionLoading(false);
+            const res = await adminApi.updateUserStatus(target.id, nextStatus, rowStatusReason.trim());
+            toaster.success({ title: 'Account Updated', description: res.message });
+            setRowStatusModal(null);
+            setRowStatusReason('');
+            loadDirectory();
+        } catch (err) {
+            toaster.error({ title: 'Action Failed', description: err?.response?.data?.message || 'Unable to update user status.' });
         }
     };
 
-    const filteredUsers = users.filter((u) => {
-        const matchesSearch =
-            (u.name || '').toLowerCase().includes(search.toLowerCase()) ||
-            (u.email || '').toLowerCase().includes(search.toLowerCase()) ||
-            (u.username || '').toLowerCase().includes(search.toLowerCase()) ||
-            (u.user_id_string || '').toLowerCase().includes(search.toLowerCase());
+    const handleConfirmBulk = async () => {
+        if (!bulkModal || selectedIds.length === 0) return;
+        if (bulkModal.action !== 'reactivate' && !bulkReason.trim()) {
+            toaster.error({ title: 'Reason Required', description: 'Enter an administrative reason for bulk status action.' });
+            return;
+        }
+        setRunningBulk(true);
+        try {
+            const res = await adminApi.bulkUsersAction({
+                user_ids: selectedIds,
+                action: bulkModal.action,
+                reason: bulkReason.trim() || undefined,
+            });
+            toaster.success({ title: 'Bulk Operation Complete', description: res.message });
+            setBulkModal(null);
+            setBulkReason('');
+            setSelectedIds([]);
+            loadDirectory();
+        } catch (err) {
+            toaster.error({ title: 'Bulk Action Failed', description: err?.response?.data?.message || 'Unable to process bulk selection.' });
+        } finally {
+            setRunningBulk(false);
+        }
+    };
 
-        const matchesStatus = statusFilter === 'All' || u.status === statusFilter;
-        const matchesKyc = kycFilter === 'All' || u.verification_status === kycFilter;
+    if (activeUserId) {
+        return (
+            <UserProfileWorkspace
+                userId={activeUserId}
+                initialTab={activeUserTab}
+                onBack={() => {
+                    setActiveUserId(null);
+                    loadDirectory();
+                }}
+                onUserMutated={loadDirectory}
+            />
+        );
+    }
 
-        return matchesSearch && matchesStatus && matchesKyc;
-    });
+    const renderStatusPill = (status) => {
+        const low = String(status || 'Active').toLowerCase();
+        if (low === 'suspended') return <Badge bg="#FFFAEB" color="#B54708" borderWidth="1px" borderColor="#FEDF89" borderRadius="full" px={2.5} fontSize="10.5px">Suspended</Badge>;
+        if (low === 'banned') return <Badge bg="#FEF3F2" color="#B42318" borderWidth="1px" borderColor="#FECDCA" borderRadius="full" px={2.5} fontSize="10.5px">Banned</Badge>;
+        if (low === 'inactive') return <Badge bg="#F2F4F7" color="#475467" borderWidth="1px" borderColor="#E4E7EC" borderRadius="full" px={2.5} fontSize="10.5px">Inactive</Badge>;
+        return <Badge bg="#ECFDF3" color="#027A48" borderWidth="1px" borderColor="#ABEFC6" borderRadius="full" px={2.5} fontSize="10.5px">Active</Badge>;
+    };
+
+    const renderKycPill = (kycStatus) => {
+        const s = String(kycStatus || 'NOT_VERIFIED').toUpperCase();
+        if (s === 'VERIFIED') return <Badge bg="#ECFDF3" color="#027A48" borderWidth="1px" borderColor="#ABEFC6" borderRadius="full" px={2.5} fontSize="10.5px">Verified</Badge>;
+        if (s === 'PENDING') return <Badge bg="#FFFAEB" color="#B54708" borderWidth="1px" borderColor="#FEDF89" borderRadius="full" px={2.5} fontSize="10.5px">Pending</Badge>;
+        if (s === 'REJECTED') return <Badge bg="#FEF3F2" color="#B42318" borderWidth="1px" borderColor="#FECDCA" borderRadius="full" px={2.5} fontSize="10.5px">Rejected</Badge>;
+        return <Badge bg="#F2F4F7" color="#475467" borderWidth="1px" borderColor="#E4E7EC" borderRadius="full" px={2.5} fontSize="10.5px">Unverified</Badge>;
+    };
 
     return (
-        <Box>
-            <PageHeader
-                title="Client Directory & KYC Verification"
-                subtitle="Inspect user accounts, manage account standing, and adjudicate National KYC verification requests."
-                actions={
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        borderColor="gray.300"
-                        borderRadius="lg"
-                        onClick={fetchUsers}
-                    >
-                        Refresh Directory
-                    </Button>
-                }
-            />
-
-            {/* Filter Controls */}
-            <DashboardCard mb={6}>
-                <Grid templateColumns={{ base: '1fr', md: 'repeat(3, 1fr)' }} gap={4}>
+        <VStack align="stretch" gap={5}>
+            {/* Hero Banner */}
+            <Flex
+                direction={{ base: 'column', md: 'row' }}
+                align={{ base: 'flex-start', md: 'center' }}
+                justify="space-between"
+                gap={4}
+                px={{ base: 5, md: 7 }}
+                py={5}
+                borderRadius="2xl"
+                background="linear-gradient(115deg, #2563EB 0%, #4F46E5 55%, #6366F1 100%)"
+                color="white"
+                boxShadow="0 12px 30px rgba(37, 99, 235, 0.22)"
+            >
+                <HStack gap={5}>
+                    <Box display={{ base: 'none', sm: 'block' }}><DirectoryHeroIllustration /></Box>
                     <Box>
-                        <Text fontSize="xs" fontWeight="700" color="gray.600" mb={1}>
-                            Search Directory
+                        <Text fontSize={{ base: '20px', md: '24px' }} fontWeight="900">User Directory</Text>
+                        <Text fontSize="13.5px" color="whiteAlpha.900" mt={0.5}>
+                            Manage and monitor all registered users, wallet standings &amp; KYC verification requests
                         </Text>
+                    </Box>
+                </HStack>
+
+                <Button
+                    size="sm"
+                    h="38px"
+                    px={4}
+                    borderRadius="xl"
+                    bg="white"
+                    color="#1D4ED8"
+                    fontWeight="800"
+                    onClick={() => adminApi.exportUsersCsv(selectedIds)}
+                >
+                    <HStack gap={1.5}>
+                        <DownloadIcon size={15} color="#1D4ED8" />
+                        <span>{selectedIds.length > 0 ? `Export Selected (${selectedIds.length})` : 'Export Users'}</span>
+                    </HStack>
+                </Button>
+            </Flex>
+
+            {/* 6 Overview KPI Cards */}
+            <SimpleGrid columns={{ base: 2, md: 3, xl: 6 }} gap={3.5}>
+                <AdminKpiCard
+                    label="Total Users"
+                    value={summary.total_users}
+                    subLabel={`${summary.new_registrations} new (30d)`}
+                    icon={<UsersIcon size={17} color="white" />}
+                    iconBg="#2563EB"
+                    gradient="linear-gradient(145deg, #EFF6FF 0%, #FFFFFF 82%)"
+                    borderColor="#DBEAFE"
+                    waveColor="#2563EB"
+                    onClick={() => setFilters((p) => ({ ...p, status: 'All', kyc_status: 'All', page: 1 }))}
+                />
+                <AdminKpiCard
+                    label="Active Users"
+                    value={summary.active_users}
+                    subLabel="Good standing"
+                    icon={<CheckCircleIcon size={17} color="white" />}
+                    iconBg="#10B981"
+                    gradient="linear-gradient(145deg, #ECFDF3 0%, #FFFFFF 82%)"
+                    borderColor="#D1FAE5"
+                    waveColor="#10B981"
+                    onClick={() => setFilters((p) => ({ ...p, status: 'Active', page: 1 }))}
+                />
+                <AdminKpiCard
+                    label="Suspended Users"
+                    value={summary.suspended_users}
+                    subLabel="Temporarily restricted"
+                    icon={<PauseIcon size={17} color="white" />}
+                    iconBg="#F59E0B"
+                    gradient="linear-gradient(145deg, #FFFBEB 0%, #FFFFFF 82%)"
+                    borderColor="#FDE68A"
+                    waveColor="#F59E0B"
+                    onClick={() => setFilters((p) => ({ ...p, status: 'Suspended', page: 1 }))}
+                />
+                <AdminKpiCard
+                    label="Verified Users"
+                    value={summary.verified_users}
+                    subLabel={`${summary.unverified_users} unverified`}
+                    icon={<VerifiedBadgeIcon size={17} color="white" />}
+                    iconBg="#7C3AED"
+                    gradient="linear-gradient(145deg, #F5F3FF 0%, #FFFFFF 82%)"
+                    borderColor="#EDE9FE"
+                    waveColor="#7C3AED"
+                    onClick={() => setFilters((p) => ({ ...p, kyc_status: 'VERIFIED', page: 1 }))}
+                />
+                <AdminKpiCard
+                    label="Pending KYC"
+                    value={summary.pending_kyc}
+                    subLabel={`${summary.rejected_kyc} rejected`}
+                    icon={<ClockIcon size={17} color="white" />}
+                    iconBg="#0D9488"
+                    gradient="linear-gradient(145deg, #F0FDFA 0%, #FFFFFF 82%)"
+                    borderColor="#CCFBF1"
+                    waveColor="#0D9488"
+                    onClick={() => setFilters((p) => ({ ...p, kyc_status: 'PENDING', page: 1 }))}
+                />
+                <AdminKpiCard
+                    label="Banned Users"
+                    value={summary.banned_users}
+                    subLabel="Permanently blocked"
+                    icon={<BanIcon size={17} color="white" />}
+                    iconBg="#EF4444"
+                    gradient="linear-gradient(145deg, #FEF2F2 0%, #FFFFFF 82%)"
+                    borderColor="#FECACA"
+                    waveColor="#EF4444"
+                    onClick={() => setFilters((p) => ({ ...p, status: 'Banned', page: 1 }))}
+                />
+            </SimpleGrid>
+
+            {/* Filter Card */}
+            <Box bg="white" borderRadius="2xl" borderWidth="1px" borderColor="#EAECF0" p={4} boxShadow="0 2px 10px rgba(15,23,42,0.03)">
+                <Flex gap={2.5} flexWrap="wrap" align="center">
+                    <Box position="relative" flex={{ base: '1 1 240px', xl: '1.5' }}>
+                        <Box position="absolute" left={3} top="50%" transform="translateY(-50%)"><SearchIcon size={14} color="#94A3B8" /></Box>
                         <Input
-                            placeholder="Name, email, username, or User ID..."
-                            size="sm"
-                            borderRadius="lg"
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
+                            h="36px"
+                            pl={8}
+                            fontSize="12.5px"
+                            borderRadius="xl"
+                            placeholder="Search by name, email, phone or User ID..."
+                            value={filters.search}
+                            onChange={(e) => setFilters((p) => ({ ...p, search: e.target.value, page: 1 }))}
                         />
                     </Box>
 
-                    <Box>
-                        <Text fontSize="xs" fontWeight="700" color="gray.600" mb={1}>
-                            Account Status
-                        </Text>
-                        <HStack gap={2}>
-                            {['All', 'Active', 'Suspended'].map((status) => (
-                                <Button
-                                    key={status}
-                                    size="xs"
-                                    variant={statusFilter === status ? 'solid' : 'outline'}
-                                    bg={statusFilter === status ? '#0A1128' : 'transparent'}
-                                    color={statusFilter === status ? 'white' : 'gray.600'}
-                                    borderRadius="md"
-                                    onClick={() => setStatusFilter(status)}
-                                >
-                                    {status}
-                                </Button>
-                            ))}
-                        </HStack>
+                    <Box as="select" h="36px" px={2.5} borderWidth="1px" borderColor="#E2E8F0" borderRadius="xl" fontSize="12px" fontWeight="600" bg="white" value={filters.status} onChange={(e) => setFilters((p) => ({ ...p, status: e.target.value, page: 1 }))}>
+                        <option value="All">Account Status: All</option>
+                        <option value="Active">Active</option>
+                        <option value="Suspended">Suspended</option>
+                        <option value="Banned">Banned</option>
+                        <option value="Inactive">Inactive</option>
                     </Box>
 
-                    <Box>
-                        <Text fontSize="xs" fontWeight="700" color="gray.600" mb={1}>
-                            KYC Verification Status
-                        </Text>
-                        <HStack gap={2} flexWrap="wrap">
-                            {['All', 'VERIFIED', 'PENDING', 'REJECTED', 'NOT_VERIFIED'].map((k) => (
-                                <Button
-                                    key={k}
-                                    size="xs"
-                                    variant={kycFilter === k ? 'solid' : 'outline'}
-                                    bg={kycFilter === k ? '#1769FF' : 'transparent'}
-                                    color={kycFilter === k ? 'white' : 'gray.600'}
-                                    borderRadius="md"
-                                    onClick={() => setKycFilter(k)}
-                                >
-                                    {k === 'NOT_VERIFIED' ? 'Unverified' : k}
-                                </Button>
-                            ))}
-                        </HStack>
+                    <Box as="select" h="36px" px={2.5} borderWidth="1px" borderColor="#E2E8F0" borderRadius="xl" fontSize="12px" fontWeight="600" bg="white" value={filters.kyc_status} onChange={(e) => setFilters((p) => ({ ...p, kyc_status: e.target.value, page: 1 }))}>
+                        <option value="All">KYC Status: All</option>
+                        <option value="VERIFIED">Verified</option>
+                        <option value="PENDING">Pending KYC</option>
+                        <option value="REJECTED">Rejected KYC</option>
+                        <option value="NOT_VERIFIED">Unverified</option>
                     </Box>
-                </Grid>
-            </DashboardCard>
 
-            {/* User Directory Table */}
-            <DashboardCard
-                title={`Platform Users (${filteredUsers.length})`}
-                subtitle="Complete register of customer and administrator profiles with live balance and identity status."
-            >
-                {loading ? (
-                    <Flex justify="center" py={12}>
-                        <Spinner size="lg" color="#1769FF" />
+                    <Box as="select" h="36px" px={2.5} borderWidth="1px" borderColor="#E2E8F0" borderRadius="xl" fontSize="12px" fontWeight="600" bg="white" value={filters.user_type} onChange={(e) => setFilters((p) => ({ ...p, user_type: e.target.value, page: 1 }))}>
+                        <option value="all">User Type: All</option>
+                        <option value="buyer">Buyers</option>
+                        <option value="seller">Sellers</option>
+                        <option value="regular">Regular Users</option>
+                        <option value="staff">Staff</option>
+                    </Box>
+
+                    <Box as="select" h="36px" px={2.5} borderWidth="1px" borderColor="#E2E8F0" borderRadius="xl" fontSize="12px" fontWeight="600" bg="white" value={filters.with_deals} onChange={(e) => setFilters((p) => ({ ...p, with_deals: e.target.value, page: 1 }))}>
+                        <option value="all">With Deals: All</option>
+                        <option value="ongoing">Ongoing Deals</option>
+                        <option value="completed">Completed Deals</option>
+                        <option value="disputed">Disputed Deals</option>
+                        <option value="flagged">Flagged / Restricted</option>
+                    </Box>
+
+                    <Box as="select" h="36px" px={2.5} borderWidth="1px" borderColor="#E2E8F0" borderRadius="xl" fontSize="12px" fontWeight="600" bg="white" value={filters.registration} onChange={(e) => setFilters((p) => ({ ...p, registration: e.target.value, page: 1 }))}>
+                        <option value="all">Registration: All Time</option>
+                        <option value="today">Today</option>
+                        <option value="7d">Last 7 Days</option>
+                        <option value="30d">Last 30 Days</option>
+                        <option value="90d">Last 90 Days</option>
+                    </Box>
+
+                    <Button size="sm" h="36px" bg="#155EEF" color="white" borderRadius="xl" px={4} fontWeight="700" onClick={() => setShowAdvancedFilters((v) => !v)}>
+                        <HStack gap={1.5}><FilterIcon size={13} color="white" /><span>{showAdvancedFilters ? 'Less' : 'Filter'}</span></HStack>
+                    </Button>
+
+                    <Button size="sm" h="36px" variant="outline" borderRadius="xl" px={3.5} onClick={() => setFilters(INITIAL_FILTERS)}>
+                        Reset
+                    </Button>
+                </Flex>
+
+                {showAdvancedFilters && (
+                    <Flex gap={3} mt={3} pt={3} borderTopWidth="1px" borderColor="#F1F5F9" flexWrap="wrap">
+                        <Input type="number" size="xs" h="32px" w="140px" borderRadius="lg" placeholder="Min Balance (BDT)" value={filters.min_balance} onChange={(e) => setFilters((p) => ({ ...p, min_balance: e.target.value, page: 1 }))} />
+                        <Input type="number" size="xs" h="32px" w="140px" borderRadius="lg" placeholder="Max Balance (BDT)" value={filters.max_balance} onChange={(e) => setFilters((p) => ({ ...p, max_balance: e.target.value, page: 1 }))} />
+                        <Input type="number" size="xs" h="32px" w="140px" borderRadius="lg" placeholder="Min Completion %" value={filters.min_completion} onChange={(e) => setFilters((p) => ({ ...p, min_completion: e.target.value, page: 1 }))} />
+                        <Box as="select" h="32px" px={2.5} borderWidth="1px" borderColor="#CBD5E1" borderRadius="lg" fontSize="12px" value={filters.sort} onChange={(e) => setFilters((p) => ({ ...p, sort: e.target.value }))}>
+                            <option value="newest">Sort: Newest Registered</option>
+                            <option value="oldest">Sort: Oldest Registered</option>
+                            <option value="highest_balance">Sort: Highest Balance</option>
+                            <option value="most_deals">Sort: Most Deals</option>
+                            <option value="name_asc">Sort: Name (A-Z)</option>
+                        </Box>
                     </Flex>
-                ) : filteredUsers.length === 0 ? (
-                    <EmptyState
-                        title="No Users Found"
-                        description="Try adjusting your search criteria or filters."
-                    />
+                )}
+            </Box>
+
+            {/* Users Table Card */}
+            <Box bg="white" borderRadius="2xl" borderWidth="1px" borderColor="#EAECF0" boxShadow="0 2px 12px rgba(15,23,42,0.04)" overflow="hidden">
+                <Flex px={5} py={4} borderBottomWidth="1px" borderColor="#F1F5F9" justify="space-between" align="center" flexWrap="wrap" gap={3}>
+                    <Box>
+                        <Text fontSize="15.5px" fontWeight="900" color="#0F172A">Users ({pagination.total})</Text>
+                        <Text fontSize="12px" color="#64748B">Authoritative accounts linked to Wallet, Escrow Deals &amp; KYC Verification.</Text>
+                    </Box>
+
+                    <HStack gap={2} position="relative">
+                        {!isReadOnlySupport && (
+                            <Box position="relative">
+                                <Button
+                                    size="xs"
+                                    h="32px"
+                                    px={3}
+                                    variant="outline"
+                                    borderRadius="xl"
+                                    fontWeight="700"
+                                    disabled={selectedIds.length === 0}
+                                    onClick={() => setBulkMenuOpen((v) => !v)}
+                                >
+                                    Bulk Actions {selectedIds.length > 0 ? `(${selectedIds.length})` : ''} ▾
+                                </Button>
+                                {bulkMenuOpen && selectedIds.length > 0 && (
+                                    <VStack position="absolute" right={0} top="36px" w="180px" bg="white" borderRadius="xl" borderWidth="1px" borderColor="#E2E8F0" boxShadow="xl" p={1.5} align="stretch" gap={0.5} zIndex={20}>
+                                        <Button size="xs" variant="ghost" justifyContent="flex-start" onClick={() => { setBulkMenuOpen(false); setBulkModal({ action: 'suspend', title: 'Bulk Suspend Users' }); }}>Suspend Selected</Button>
+                                        <Button size="xs" variant="ghost" justifyContent="flex-start" onClick={() => { setBulkMenuOpen(false); setBulkModal({ action: 'reactivate', title: 'Bulk Reactivate Users' }); }}>Reactivate Selected</Button>
+                                        <Button size="xs" variant="ghost" justifyContent="flex-start" color="#DC2626" onClick={() => { setBulkMenuOpen(false); setBulkModal({ action: 'ban', title: 'Bulk Ban Users' }); }}>Ban Selected</Button>
+                                        <Button size="xs" variant="ghost" justifyContent="flex-start" onClick={() => { setBulkMenuOpen(false); adminApi.exportUsersCsv(selectedIds); }}>Export Selected CSV</Button>
+                                    </VStack>
+                                )}
+                            </Box>
+                        )}
+                        <Button size="xs" h="32px" px={3} variant="outline" borderRadius="xl" fontWeight="700" onClick={loadDirectory}>
+                            <HStack gap={1.5}><RefreshIcon size={12} /><span>Refresh</span></HStack>
+                        </Button>
+                    </HStack>
+                </Flex>
+
+                {loading ? (
+                    <Flex py={16} justify="center" gap={3}><Spinner size="sm" color="#2563EB" /><Text fontSize="13px" color="#64748B">Loading directory...</Text></Flex>
+                ) : users.length === 0 ? (
+                    <Flex py={14} direction="column" align="center" gap={2}>
+                        <UsersIcon size={28} color="#94A3B8" />
+                        <Text fontWeight="800" fontSize="14px">No users match your filters</Text>
+                    </Flex>
                 ) : (
                     <Box overflowX="auto">
-                        <Box as="table" w="100%" textAlign="left" style={{ borderCollapse: 'collapse' }}>
-                            <Box as="thead" bg="gray.50" borderBottomWidth="1px" borderColor="gray.200">
-                                <Box as="tr">
-                                    <Box as="th" p={3} fontSize="2xs" fontWeight="700" color="gray.500" textTransform="uppercase">
-                                        User Details
-                                    </Box>
-                                    <Box as="th" p={3} fontSize="2xs" fontWeight="700" color="gray.500" textTransform="uppercase">
-                                        Role & Balance
-                                    </Box>
-                                    <Box as="th" p={3} fontSize="2xs" fontWeight="700" color="gray.500" textTransform="uppercase">
-                                        Account Status
-                                    </Box>
-                                    <Box as="th" p={3} fontSize="2xs" fontWeight="700" color="gray.500" textTransform="uppercase">
-                                        KYC Status
-                                    </Box>
-                                    <Box as="th" p={3} fontSize="2xs" fontWeight="700" color="gray.500" textTransform="uppercase" textAlign="right">
-                                        Actions
-                                    </Box>
-                                </Box>
-                            </Box>
-                            <Box as="tbody">
-                                {filteredUsers.map((u) => (
-                                    <Box as="tr" key={u.id} borderBottomWidth="1px" borderColor="gray.100" _hover={{ bg: 'gray.50' }}>
-                                        <Box as="td" p={3}>
-                                            <Text fontSize="xs" fontWeight="700" color="#0A1128">
-                                                {u.name || u.username}
-                                            </Text>
-                                            <Text fontSize="2xs" color="gray.500">
-                                                {u.email}
-                                            </Text>
-                                            <Text fontSize="2xs" color="gray.400" fontFamily="mono">
-                                                {u.user_id_string || `ID: ${u.id}`}
-                                            </Text>
-                                        </Box>
-                                        <Box as="td" p={3}>
-                                            <Badge
-                                                colorPalette={u.role === 'admin' ? 'red' : 'blue'}
-                                                variant="subtle"
-                                                fontSize="2xs"
-                                                mb={1}
-                                            >
-                                                {u.role.toUpperCase()}
-                                            </Badge>
-                                            <Text fontSize="xs" fontWeight="800" color="#006A4E">
-                                                {authService.formatCurrency(u.wallet_balance || 0, currency)}
-                                            </Text>
-                                        </Box>
-                                        <Box as="td" p={3}>
-                                            <Badge
-                                                colorPalette={u.status === 'Active' ? 'green' : 'red'}
-                                                variant="solid"
-                                                fontSize="2xs"
-                                            >
-                                                {u.status}
-                                            </Badge>
-                                        </Box>
-                                        <Box as="td" p={3}>
-                                            <Badge
-                                                colorPalette={
-                                                    u.verification_status === 'VERIFIED'
-                                                        ? 'green'
-                                                        : u.verification_status === 'PENDING'
-                                                        ? 'orange'
-                                                        : 'gray'
-                                                }
-                                                variant="subtle"
-                                                fontSize="2xs"
-                                            >
-                                                {u.verification_status}
-                                            </Badge>
-                                        </Box>
-                                        <Box as="td" p={3} textAlign="right">
-                                            <HStack gap={2} justify="flex-end">
+                        <Table.Root size="sm">
+                            <Table.Header bg="#F8FAFC">
+                                <Table.Row>
+                                    <Table.ColumnHeader py={3} px={2} w="32px">
+                                        <input type="checkbox" checked={selectedIds.length === users.length && users.length > 0} onChange={toggleSelectAll} />
+                                    </Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} px={2} fontSize="11px">User</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} px={1.5} fontSize="11px">ID</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} px={2} fontSize="11px">Email</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} px={1.5} fontSize="11px">Phone</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} px={1.5} fontSize="11px" textAlign="center">Deals</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} px={1.5} fontSize="11px" textAlign="center">Ongoing</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} px={1.5} fontSize="11px" textAlign="center">Done</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} px={2} fontSize="11px" textAlign="right">Wallet Balance</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} px={1.5} fontSize="11px">Joined</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} px={1.5} fontSize="11px">Status</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} px={1.5} fontSize="11px">KYC</Table.ColumnHeader>
+                                    <Table.ColumnHeader py={3} px={2} fontSize="11px" textAlign="right">Actions</Table.ColumnHeader>
+                                </Table.Row>
+                            </Table.Header>
+                            <Table.Body>
+                                {users.map((u) => {
+                                    const uidStr = u.user_id_string || `USR-${u.id}`;
+                                    const initials = String(u.name || 'U').split(' ').map((x) => x[0]).slice(0, 2).join('').toUpperCase();
+                                    const isRestricted = ['suspended', 'banned', 'inactive'].includes(String(u.status || '').toLowerCase());
+                                    return (
+                                        <Table.Row key={u.id} _hover={{ bg: '#F8FAFC' }}>
+                                            <Table.Cell py={3} px={2}>
+                                                <input type="checkbox" checked={selectedIds.includes(u.id)} onChange={() => toggleSelectOne(u.id)} />
+                                            </Table.Cell>
+                                            <Table.Cell py={3} px={2} cursor="pointer" onClick={() => openProfile(u.id, 'overview')}>
+                                                <HStack gap={2}>
+                                                    <Flex w="30px" h="30px" borderRadius="full" bg="#EFF6FF" color="#1D4ED8" fontSize="10.5px" fontWeight="900" align="center" justify="center" flexShrink={0} overflow="hidden">
+                                                        {u.profile_photo ? <img src={u.profile_photo} alt={u.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : initials}
+                                                    </Flex>
+                                                    <Box minW={0}>
+                                                        <Text fontSize="12px" fontWeight="800" color="#155EEF" truncate maxW="118px">{u.name}</Text>
+                                                        <Text fontSize="10px" color="#64748B" truncate maxW="118px">@{u.username || 'user'}</Text>
+                                                    </Box>
+                                                </HStack>
+                                            </Table.Cell>
+                                            <Table.Cell py={3} px={1.5} fontSize="11px" fontWeight="700" color="#475467" whiteSpace="nowrap">{uidStr}</Table.Cell>
+                                            <Table.Cell py={3} px={2} fontSize="11.5px" maxW="138px" truncate>{u.email}</Table.Cell>
+                                            <Table.Cell py={3} px={1.5} fontSize="11px" whiteSpace="nowrap">{u.phone || '—'}</Table.Cell>
+                                            <Table.Cell py={3} px={1.5} textAlign="center" fontSize="12px" fontWeight="700">{u.total_deals_count ?? 0}</Table.Cell>
+                                            <Table.Cell py={3} px={1.5} textAlign="center" fontSize="12px" fontWeight="700" color="#2563EB">{u.ongoing_deals_count ?? 0}</Table.Cell>
+                                            <Table.Cell py={3} px={1.5} textAlign="center" fontSize="12px" fontWeight="700" color="#059669">{u.completed_deals_count ?? 0}</Table.Cell>
+                                            <Table.Cell py={3} px={2} textAlign="right" fontSize="11.5px" fontWeight="800" whiteSpace="nowrap">{formatMoney(u.wallet_balance)}</Table.Cell>
+                                            <Table.Cell py={3} px={1.5} fontSize="11px" color="#64748B" whiteSpace="nowrap">{formatShortDate(u.created_at)}</Table.Cell>
+                                            <Table.Cell py={3} px={1.5}>{renderStatusPill(u.status)}</Table.Cell>
+                                            <Table.Cell py={3} px={1.5}>{renderKycPill(u.verification_status)}</Table.Cell>
+                                            <Table.Cell py={3} px={2} textAlign="right" position="relative">
                                                 <Button
                                                     size="xs"
-                                                    variant="outline"
-                                                    borderColor="gray.300"
-                                                    borderRadius="md"
-                                                    onClick={() => setSelectedUser(u)}
+                                                    w="28px"
+                                                    h="28px"
+                                                    p={0}
+                                                    variant="ghost"
+                                                    borderRadius="lg"
+                                                    aria-label="User actions"
+                                                    onClick={() => setRowMenuId((p) => (p === u.id ? null : u.id))}
                                                 >
-                                                    View Details
+                                                    <MoreVerticalIcon size={15} color="#475467" />
                                                 </Button>
 
-                                                {canInspectCommunications && u.role !== 'admin' && (
-                                                    <Button
-                                                        size="xs"
-                                                        variant="outline"
-                                                        borderColor="#BFDBFE"
-                                                        color="#1769FF"
-                                                        borderRadius="md"
-                                                        onClick={() => setConnectInspectUser(u)}
+                                                {rowMenuId === u.id && (
+                                                    <VStack
+                                                        position="absolute"
+                                                        right={4}
+                                                        top="36px"
+                                                        w="205px"
+                                                        bg="white"
+                                                        borderRadius="xl"
+                                                        borderWidth="1px"
+                                                        borderColor="#E2E8F0"
+                                                        boxShadow="0 12px 30px rgba(15,23,42,0.16)"
+                                                        p={1.5}
+                                                        align="stretch"
+                                                        gap={0.5}
+                                                        zIndex={30}
                                                     >
-                                                        <ChatIcon size={12} style={{ marginRight: '4px' }} />
-                                                        Connect
-                                                    </Button>
+                                                        <Button size="xs" variant="ghost" justifyContent="flex-start" onClick={() => openProfile(u.id, 'overview')}>View Full Profile</Button>
+                                                        <Button size="xs" variant="ghost" justifyContent="flex-start" onClick={() => openProfile(u.id, 'personal')}>Edit User Information</Button>
+                                                        <Button size="xs" variant="ghost" justifyContent="flex-start" onClick={() => openProfile(u.id, 'kyc')}>Manage KYC Verification</Button>
+                                                        {!isReadOnlySupport && (
+                                                            isRestricted ? (
+                                                                <Button size="xs" variant="ghost" justifyContent="flex-start" color="#059669" onClick={() => { setRowMenuId(null); setRowStatusModal({ user: u, nextStatus: 'Active' }); }}>Reactivate Account</Button>
+                                                            ) : (
+                                                                <Button size="xs" variant="ghost" justifyContent="flex-start" color="#D97706" onClick={() => { setRowMenuId(null); setRowStatusModal({ user: u, nextStatus: 'Suspended' }); }}>Suspend Account</Button>
+                                                            )
+                                                        )}
+                                                        {!isReadOnlySupport && String(u.status || '').toLowerCase() !== 'banned' && (
+                                                            <Button size="xs" variant="ghost" justifyContent="flex-start" color="#DC2626" onClick={() => { setRowMenuId(null); setRowStatusModal({ user: u, nextStatus: 'Banned' }); }}>Ban User</Button>
+                                                        )}
+                                                        <Button size="xs" variant="ghost" justifyContent="flex-start" onClick={() => openProfile(u.id, 'financial')}>View Wallet &amp; Transactions</Button>
+                                                        <Button size="xs" variant="ghost" justifyContent="flex-start" onClick={() => openProfile(u.id, 'deals')}>View Deal History</Button>
+                                                        <Button size="xs" variant="ghost" justifyContent="flex-start" onClick={() => openProfile(u.id, 'communications')}>View Communication History</Button>
+                                                        <Button size="xs" variant="ghost" justifyContent="flex-start" onClick={() => openProfile(u.id, 'security')}>View Admin Activity History</Button>
+                                                    </VStack>
                                                 )}
-
-                                                {u.role !== 'admin' && (
-                                                    <Button
-                                                        size="xs"
-                                                        colorPalette={u.status === 'Active' ? 'red' : 'green'}
-                                                        variant="ghost"
-                                                        onClick={() => handleStatusToggle(u)}
-                                                    >
-                                                        {u.status === 'Active' ? 'Suspend' : 'Activate'}
-                                                    </Button>
-                                                )}
-
-                                                {u.verification_status === 'PENDING' && (
-                                                    <Button
-                                                        size="xs"
-                                                        bg="#1769FF"
-                                                        color="white"
-                                                        _hover={{ bg: '#0F52BA' }}
-                                                        borderRadius="md"
-                                                        onClick={() => setVerifyingUser(u)}
-                                                    >
-                                                        Review KYC
-                                                    </Button>
-                                                )}
-                                            </HStack>
-                                        </Box>
-                                    </Box>
-                                ))}
-                            </Box>
-                        </Box>
+                                            </Table.Cell>
+                                        </Table.Row>
+                                    );
+                                })}
+                            </Table.Body>
+                        </Table.Root>
                     </Box>
                 )}
-            </DashboardCard>
 
-            {/* Inspect User Modal */}
-            {selectedUser && (
-                <Box
-                    position="fixed"
-                    top={0}
-                    left={0}
-                    right={0}
-                    bottom={0}
-                    bg="blackAlpha.600"
-                    zIndex={1000}
-                    display="flex"
-                    alignItems="center"
-                    justifyContent="center"
-                    p={4}
-                >
-                    <Box bg="white" borderRadius="2xl" maxW="560px" w="100%" p={6} shadow="2xl">
-                        <Flex justify="space-between" align="center" mb={4}>
-                            <Heading size="md" color="#0A1128">
-                                User Profile Inspection
-                            </Heading>
-                            <Button size="sm" variant="ghost" onClick={() => setSelectedUser(null)}>
-                                <CloseIcon size={18} />
-                            </Button>
-                        </Flex>
+                {/* Pagination & Page Size Footer */}
+                <Flex px={5} py={3.5} borderTopWidth="1px" borderColor="#F1F5F9" justify="space-between" align="center" flexWrap="wrap" gap={3}>
+                    <HStack gap={2} fontSize="12px" color="#64748B">
+                        <Text>Show</Text>
+                        <Box as="select" h="28px" px={2} borderWidth="1px" borderColor="#CBD5E1" borderRadius="lg" fontSize="12px" value={filters.per_page} onChange={(e) => setFilters((p) => ({ ...p, per_page: Number(e.target.value), page: 1 }))}>
+                            <option value={10}>10</option>
+                            <option value={25}>25</option>
+                            <option value={50}>50</option>
+                        </Box>
+                        <Text>per page · {pagination.total} matching</Text>
+                    </HStack>
 
-                        <VStack gap={3} align="stretch">
-                            <Grid templateColumns="repeat(2, 1fr)" gap={3} p={3} bg="gray.50" borderRadius="lg">
-                                <Box>
-                                    <Text fontSize="2xs" color="gray.500" fontWeight="700">FULL NAME</Text>
-                                    <Text fontSize="xs" fontWeight="700">{selectedUser.name || 'Not provided'}</Text>
-                                </Box>
-                                <Box>
-                                    <Text fontSize="2xs" color="gray.500" fontWeight="700">USERNAME</Text>
-                                    <Text fontSize="xs" fontWeight="700">{selectedUser.username || 'Not set'}</Text>
-                                </Box>
-                                <Box>
-                                    <Text fontSize="2xs" color="gray.500" fontWeight="700">EMAIL</Text>
-                                    <Text fontSize="xs" fontWeight="700">{selectedUser.email}</Text>
-                                </Box>
-                                <Box>
-                                    <Text fontSize="2xs" color="gray.500" fontWeight="700">PHONE</Text>
-                                    <Text fontSize="xs" fontWeight="700">{selectedUser.phone || 'Not provided'}</Text>
-                                </Box>
-                                <Box>
-                                    <Text fontSize="2xs" color="gray.500" fontWeight="700">WALLET BALANCE</Text>
-                                    <Text fontSize="xs" fontWeight="800" color="#006A4E">
-                                        {authService.formatCurrency(selectedUser.wallet_balance || 0, currency)}
-                                    </Text>
-                                </Box>
-                                <Box>
-                                    <Text fontSize="2xs" color="gray.500" fontWeight="700">MEMBER SINCE</Text>
-                                    <Text fontSize="xs" fontWeight="700">
-                                        {new Date(selectedUser.created_at).toLocaleDateString()}
-                                    </Text>
-                                </Box>
-                            </Grid>
+                    <HStack gap={1.5}>
+                        <Button size="xs" variant="outline" borderRadius="lg" disabled={pagination.current_page <= 1} onClick={() => setFilters((p) => ({ ...p, page: p.page - 1 }))}>Prev</Button>
+                        <Badge bg="#155EEF" color="white" borderRadius="lg" px={2.5} py={1}>{pagination.current_page} / {pagination.last_page}</Badge>
+                        <Button size="xs" variant="outline" borderRadius="lg" disabled={pagination.current_page >= pagination.last_page} onClick={() => setFilters((p) => ({ ...p, page: p.page + 1 }))}>Next</Button>
+                    </HStack>
+                </Flex>
+            </Box>
 
-                            <Box p={3} borderWidth="1px" borderColor="gray.200" borderRadius="lg">
-                                <Text fontSize="xs" fontWeight="700" color="#0A1128" mb={1.5}>
-                                    National KYC Verification & Identity Details
-                                </Text>
-                                <HStack gap={2} mb={2} flexWrap="wrap">
-                                    <Badge colorPalette={selectedUser.verification_status === 'VERIFIED' ? 'green' : selectedUser.verification_status === 'REJECTED' ? 'red' : 'orange'}>
-                                        {selectedUser.verification_status}
-                                    </Badge>
-                                    {selectedUser.id_type && (
-                                        <Badge variant="outline">{selectedUser.id_type}</Badge>
-                                    )}
-                                    {selectedUser.nid_number && (
-                                        <Text fontSize="2xs" fontFamily="mono">ID: {selectedUser.nid_number}</Text>
-                                    )}
-                                </HStack>
-                                <Grid templateColumns="repeat(2, 1fr)" gap={2} mb={2}>
-                                    <Text fontSize="2xs" color="gray.600">DOB: <strong>{selectedUser.date_of_birth ? String(selectedUser.date_of_birth).slice(0, 10) : 'N/A'}</strong></Text>
-                                    <Text fontSize="2xs" color="gray.600">Country: <strong>{selectedUser.country || 'N/A'}</strong></Text>
-                                    <Text fontSize="2xs" color="gray.600">City: <strong>{selectedUser.city || selectedUser.location || 'N/A'}</strong></Text>
-                                    <Text fontSize="2xs" color="gray.600">Address: <strong>{selectedUser.address || 'N/A'}</strong></Text>
-                                </Grid>
-                                {selectedUser.verification_note && (
-                                    <Text fontSize="2xs" color="gray.700" mb={2}>
-                                        User Note: {selectedUser.verification_note}
-                                    </Text>
-                                )}
-                                {selectedUser.kyc_document_path && (
-                                    <Button
-                                        as="a"
-                                        href={`/api/private/kyc/${selectedUser.id}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        size="xs"
-                                        variant="outline"
-                                        colorPalette="blue"
-                                        mt={1}
-                                        mb={2}
-                                    >
-                                        View Uploaded KYC Document
-                                    </Button>
-                                )}
-                                {selectedUser.rejection_reason && (
-                                    <Text fontSize="2xs" color="red.600">
-                                        Rejection Note: {selectedUser.rejection_reason}
-                                    </Text>
-                                )}
-                            </Box>
-                        </VStack>
-
-                        <Flex justify="space-between" align="center" gap={3} mt={6}>
-                            {canInspectCommunications && selectedUser.role !== 'admin' ? (
-                                <Button
-                                    size="sm"
-                                    bg="#002147"
-                                    color="white"
-                                    _hover={{ bg: '#1769FF' }}
-                                    onClick={() => {
-                                        const u = selectedUser;
-                                        setSelectedUser(null);
-                                        setConnectInspectUser(u);
-                                    }}
-                                >
-                                    <ChatIcon size={14} style={{ marginRight: '6px' }} />
-                                    Inspect Connect Communications
+            {/* Quick Row Status Modal */}
+            {rowStatusModal && (
+                <Portal>
+                    <Flex position="fixed" inset={0} bg="blackAlpha.600" zIndex={1400} align="center" justify="center" p={4}>
+                        <Box bg="white" borderRadius="2xl" maxW="440px" w="full" p={6} boxShadow="2xl">
+                            <Text fontSize="16px" fontWeight="900" mb={1}>{rowStatusModal.nextStatus} — {rowStatusModal.user.name}</Text>
+                            <Text fontSize="12px" color="#64748B" mb={3}>Provide a reason to log and notify the user.</Text>
+                            <Textarea rows={3} borderRadius="xl" placeholder="Reason / note..." value={rowStatusReason} onChange={(e) => setRowStatusReason(e.target.value)} />
+                            <HStack justify="flex-end" gap={2} mt={4}>
+                                <Button size="sm" variant="outline" borderRadius="xl" onClick={() => setRowStatusModal(null)}>Cancel</Button>
+                                <Button size="sm" bg={rowStatusModal.nextStatus === 'Active' ? '#10B981' : '#DC2626'} color="white" borderRadius="xl" onClick={handleQuickRowStatus}>
+                                    Confirm {rowStatusModal.nextStatus}
                                 </Button>
-                            ) : <span />}
-                            <Button size="sm" variant="outline" onClick={() => setSelectedUser(null)}>
-                                Close
-                            </Button>
-                        </Flex>
-                    </Box>
-                </Box>
+                            </HStack>
+                        </Box>
+                    </Flex>
+                </Portal>
             )}
 
-            {/* KYC Adjudication Modal */}
-            {verifyingUser && (
-                <Box
-                    position="fixed"
-                    top={0}
-                    left={0}
-                    right={0}
-                    bottom={0}
-                    bg="blackAlpha.600"
-                    zIndex={1000}
-                    display="flex"
-                    alignItems="center"
-                    justifyContent="center"
-                    p={4}
-                >
-                    <Box bg="white" borderRadius="2xl" maxW="500px" w="100%" p={6} shadow="2xl">
-                        <Flex justify="space-between" align="center" mb={4}>
-                            <Heading size="md" color="#0A1128">
-                                Review KYC Submission
-                            </Heading>
-                            <Button size="sm" variant="ghost" onClick={() => setVerifyingUser(null)}>
-                                <CloseIcon size={18} />
-                            </Button>
-                        </Flex>
-
-                        <VStack gap={3} align="stretch" mb={4}>
-                            <Text fontSize="xs" color="gray.600">
-                                Adjudicate National ID verification for <strong>{verifyingUser.email}</strong>.
-                            </Text>
-
-                            <Box p={3} bg="gray.50" borderRadius="lg">
-                                <Text fontSize="2xs" color="gray.500" fontWeight="700" mb={1}>SUBMISSION & IDENTITY DETAILS</Text>
-                                <Text fontSize="xs">Full Legal Name: <strong>{verifyingUser.name || 'N/A'}</strong></Text>
-                                <Text fontSize="xs">Date of Birth: <strong>{verifyingUser.date_of_birth ? String(verifyingUser.date_of_birth).slice(0, 10) : 'N/A'}</strong></Text>
-                                <Text fontSize="xs">ID Type: <strong>{verifyingUser.id_type || 'National ID'}</strong></Text>
-                                <Text fontSize="xs">Document Number: <strong>{verifyingUser.nid_number || 'N/A'}</strong></Text>
-                                {verifyingUser.verification_note && (
-                                    <Text fontSize="xs" mt={1} color="gray.700">Note: {verifyingUser.verification_note}</Text>
-                                )}
-                                {verifyingUser.kyc_document_path ? (
-                                    <Button
-                                        as="a"
-                                        href={`/api/private/kyc/${verifyingUser.id}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        size="xs"
-                                        variant="outline"
-                                        colorPalette="blue"
-                                        mt={2}
-                                    >
-                                        Open Private KYC Document
-                                    </Button>
-                                ) : (
-                                    <Text fontSize="2xs" color="red.600" mt={1}>No KYC document uploaded yet.</Text>
-                                )}
-                            </Box>
-
-                            <Box>
-                                <Text fontSize="xs" fontWeight="700" color="gray.600" mb={1}>
-                                    Rejection Reason (Required if declining)
-                                </Text>
-                                <Textarea
-                                    size="sm"
-                                    placeholder="Explain why the document was unacceptable..."
-                                    value={rejectionReason}
-                                    onChange={(e) => setRejectionReason(e.target.value)}
-                                    borderRadius="lg"
-                                />
-                            </Box>
-                        </VStack>
-
-                        <Flex justify="space-between" gap={3} mt={4}>
-                            <Button
-                                size="sm"
-                                colorPalette="red"
-                                variant="outline"
-                                loading={actionLoading}
-                                onClick={() => handleVerificationDecision('REJECTED')}
-                            >
-                                Reject Submission
-                            </Button>
-
-                            <Button
-                                size="sm"
-                                bg="#10B981"
-                                color="white"
-                                _hover={{ bg: '#059669' }}
-                                loading={actionLoading}
-                                onClick={() => handleVerificationDecision('VERIFIED')}
-                            >
-                                Approve & Verify
-                            </Button>
-                        </Flex>
-                    </Box>
-                </Box>
+            {/* Bulk Action Modal */}
+            {bulkModal && (
+                <Portal>
+                    <Flex position="fixed" inset={0} bg="blackAlpha.600" zIndex={1400} align="center" justify="center" p={4}>
+                        <Box bg="white" borderRadius="2xl" maxW="450px" w="full" p={6} boxShadow="2xl">
+                            <Text fontSize="16px" fontWeight="900" mb={1}>{bulkModal.title} ({selectedIds.length} users)</Text>
+                            <Text fontSize="12px" color="#64748B" mb={3}>Every affected user account and audit entry will be recorded.</Text>
+                            <Textarea rows={3} borderRadius="xl" placeholder="Audit reason..." value={bulkReason} onChange={(e) => setBulkReason(e.target.value)} />
+                            <HStack justify="flex-end" gap={2} mt={4}>
+                                <Button size="sm" variant="outline" borderRadius="xl" onClick={() => setBulkModal(null)}>Cancel</Button>
+                                <Button size="sm" bg={bulkModal.action === 'reactivate' ? '#10B981' : '#DC2626'} color="white" borderRadius="xl" disabled={runningBulk} onClick={handleConfirmBulk}>
+                                    {runningBulk ? 'Executing...' : 'Confirm Bulk Action'}
+                                </Button>
+                            </HStack>
+                        </Box>
+                    </Flex>
+                </Portal>
             )}
-
-            <AdminConnectModal
-                isOpen={Boolean(connectInspectUser)}
-                targetUser={connectInspectUser}
-                onClose={() => setConnectInspectUser(null)}
-            />
-        </Box>
+        </VStack>
     );
 };
-
-export default UsersManagementModule;
-

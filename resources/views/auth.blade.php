@@ -970,7 +970,20 @@
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
                             </span>
                         </label>
-                        <input type="date" class="form-control" id="reg-dob" onchange="validateInput(this, 'dob')" max="{{ date('Y-m-d', strtotime('-15 years')) }}">
+                        <input type="hidden" id="reg-dob" onchange="validateInput(this, 'dob')" max="{{ date('Y-m-d', strtotime('-15 years')) }}">
+                        <div class="mp-dp-wrap">
+                            <button type="button" id="reg-dob-trigger" class="mp-dp-trigger" aria-haspopup="dialog" aria-expanded="false">
+                                <span class="mp-dp-trigger-left">
+                                    <span class="mp-dp-icon">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                                    </span>
+                                    <span class="mp-dp-trigger-text">Select Date of Birth</span>
+                                </span>
+                                <span class="mp-dp-clear" style="display:none;" aria-label="Clear date">
+                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                </span>
+                            </button>
+                        </div>
                     </div>
 
                     <div class="form-group">
@@ -1944,6 +1957,19 @@
                 `;
                 card.appendChild(badge);
                 card.style.overflow = 'hidden';
+            }
+        });
+    </script>
+    @include('partials.migratepay-date-picker')
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            if (window.MigratePayBladeCalendar) {
+                window.MigratePayBladeCalendar.mount({
+                    inputId: 'reg-dob',
+                    triggerId: 'reg-dob-trigger',
+                    placeholder: 'Select Date of Birth',
+                    ariaLabel: 'Select date of birth',
+                });
             }
         });
     </script>

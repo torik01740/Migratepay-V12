@@ -17,6 +17,7 @@ import {
 } from '@chakra-ui/react';
 import adminApi from '../../../services/adminApi';
 import { toaster } from '../../../components/feedback/toaster';
+import { MigratePayDateRangePicker } from '../../../components/common/MigratePayCalendar';
 import {
     AdminHeroBanner,
     AdminKpiCard,
@@ -517,13 +518,27 @@ export const WithdrawalsManagementModule = ({ onNavigate }) => {
                                 <Input size="sm" type="number" bg="white" borderRadius="lg" value={maxAmount} onChange={(e) => setMaxAmount(e.target.value)} />
                             </Box>
                         </HStack>
-                        <Box>
-                            <Text fontSize="11px" fontWeight="700" color="#475467" mb={1}>Date From</Text>
-                            <Input size="sm" type="date" bg="white" borderRadius="lg" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
-                        </Box>
-                        <Box>
-                            <Text fontSize="11px" fontWeight="700" color="#475467" mb={1}>Date To</Text>
-                            <Input size="sm" type="date" bg="white" borderRadius="lg" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+                        <Box gridColumn={{ base: 'span 1', sm: 'span 2' }}>
+                            <Text fontSize="11px" fontWeight="700" color="#475467" mb={1}>Withdrawal Date Range</Text>
+                            <MigratePayDateRangePicker
+                                w="100%"
+                                size="sm"
+                                bg="white"
+                                borderRadius="lg"
+                                align="right"
+                                placeholder="All Dates"
+                                preset={dateFrom || dateTo ? 'custom' : 'all'}
+                                dateFrom={dateFrom}
+                                dateTo={dateTo}
+                                onApply={({ preset, dateFrom: f, dateTo: t }) => {
+                                    setDateFrom(preset === 'all' ? '' : f);
+                                    setDateTo(preset === 'all' ? '' : t);
+                                }}
+                                onClear={() => {
+                                    setDateFrom('');
+                                    setDateTo('');
+                                }}
+                            />
                         </Box>
                         <HStack gap={5} gridColumn={{ md: '1 / -1' }} flexWrap="wrap">
                             <HStack gap={2}>

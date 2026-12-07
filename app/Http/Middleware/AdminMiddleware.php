@@ -124,8 +124,11 @@ class AdminMiddleware
 
         // Co-Admin: Broad operations, but restricted from modifying root admins and gateway secrets
         if ($userRole === 'co-admin') {
-            if ($request->is('api/admin/gateway-settings/*') && $request->isMethod('post')) {
-                return $this->forbiddenResponse($request, 'Co-Admins are not authorized to modify payment gateway credentials.');
+            if (($request->is('api/admin/gateway-settings/*') || $request->is('api/admin/payment-gateways*')) && in_array($request->method(), ['POST', 'PUT', 'DELETE'])) {
+                return $this->forbiddenResponse($request, 'Co-Admins are not authorized to modify payment gateway settings or credentials.');
+            }
+            if ($request->is('api/admin/users/*/wallet-adjustment') && $request->isMethod('post')) {
+                return $this->forbiddenResponse($request, 'Co-Admins are not authorized to execute wallet adjustments.');
             }
             if ($request->is('api/admin/security/policies') && $request->isMethod('post')) {
                 return $this->forbiddenResponse($request, 'Co-Admins are not authorized to modify system security policies.');

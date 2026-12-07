@@ -34,7 +34,8 @@ class DepositController extends Controller
     {
         $validated = $request->validate([
             'amount'          => 'required|numeric|min:1|max:50000000',
-            'gateway'         => 'required|string|max:50',
+            'gateway'         => 'required|string|max:100',
+            'transaction_id'  => 'nullable|string|max:120',
             'proof_note'      => 'nullable|string|max:500',
             'screenshot_path' => 'nullable|string|max:500',
             'screenshot'      => 'nullable|image|max:5120',

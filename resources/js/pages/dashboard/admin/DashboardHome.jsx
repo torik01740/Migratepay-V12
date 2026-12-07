@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../../../hooks/useAuth';
 import adminApi from '../../../services/adminApi';
 import authService from '../../../services/auth';
+import { MigratePayDateRangePicker } from '../../../components/common/MigratePayCalendar';
 import {
     WalletIcon,
     DealsIcon,
@@ -480,48 +481,48 @@ export const DashboardHome = ({ onNavigate }) => {
 
                     {/* Global Date-Range Selector */}
                     <HStack gap={2} flexWrap="wrap">
-                        <Box
-                            as="select"
-                            value={period}
-                            onChange={(e) => setPeriod(e.target.value)}
+                        <MigratePayDateRangePicker
+                            id="control-tower-period-picker"
+                            size="sm"
                             h="38px"
-                            px={3}
                             borderRadius="xl"
-                            borderWidth="1px"
                             borderColor="#D0D5DD"
                             bg="white"
-                            fontSize="xs"
-                            fontWeight="700"
                             color="#101828"
-                            data-testid="control-tower-period-select"
-                        >
-                            {PERIOD_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                            ))}
-                        </Box>
-
-                        {period === 'custom' && (
-                            <>
-                                <Input
-                                    type="date"
-                                    size="sm"
-                                    w="140px"
-                                    bg="white"
-                                    borderRadius="xl"
-                                    value={dateFrom}
-                                    onChange={(e) => setDateFrom(e.target.value)}
-                                />
-                                <Input
-                                    type="date"
-                                    size="sm"
-                                    w="140px"
-                                    bg="white"
-                                    borderRadius="xl"
-                                    value={dateTo}
-                                    onChange={(e) => setDateTo(e.target.value)}
-                                />
-                            </>
-                        )}
+                            align="right"
+                            preset={period}
+                            dateFrom={dateFrom}
+                            dateTo={dateTo}
+                            presets={[
+                                { id: 'all', label: 'All Time' },
+                                { id: 'today', label: 'Today' },
+                                { id: 'yesterday', label: 'Yesterday' },
+                                { id: '7d', label: 'Last 7 Days' },
+                                { id: '30d', label: 'Last 30 Days' },
+                                { id: '90d', label: 'Last 90 Days' },
+                                { id: 'this_month', label: 'This Month' },
+                                { id: 'last_month', label: 'Last Month' },
+                                { id: 'this_quarter', label: 'This Quarter' },
+                                { id: 'this_year', label: 'This Year' },
+                                { id: 'custom', label: 'Custom Date Range' },
+                            ]}
+                            onApply={({ preset, dateFrom: f, dateTo: t }) => {
+                                if (preset === 'this_quarter' || preset === 'custom') {
+                                    setPeriod('custom');
+                                    setDateFrom(f);
+                                    setDateTo(t);
+                                } else {
+                                    setPeriod(preset);
+                                    setDateFrom('');
+                                    setDateTo('');
+                                }
+                            }}
+                            onClear={() => {
+                                setPeriod('all');
+                                setDateFrom('');
+                                setDateTo('');
+                            }}
+                        />
 
                         <Button
                             size="sm"

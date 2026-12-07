@@ -96,6 +96,11 @@ class AuthController extends Controller
 
             $request->session()->put('auth.mfa_verified', true);
 
+            $user->forceFill([
+                'last_login_at' => now(),
+                'last_login_ip' => $request->ip(),
+            ])->save();
+
             AuditLogService::log(
                 'auth.login_success',
                 "User {$user->email} logged in successfully",

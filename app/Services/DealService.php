@@ -95,7 +95,8 @@ class DealService
         ?string $couponCode = null,
         ?User $user = null,
         string $sellerPct = '0',
-        string $buyerPct = '0'
+        string $buyerPct = '0',
+        ?int $categoryId = null
     ): array {
         $cleanAmount = DecimalSafeMath::canonicalize($amount, 2);
         $chargePct = $this->getChargePercentage($cleanAmount);
@@ -105,71 +106,126 @@ class DealService
         $originalCharge = DecimalSafeMath::mul($cleanAmount, $pctFraction, 2);
         $totalCharge = $originalCharge;
 
+        // First compute base buyer/seller split BEFORE side-scoped coupons
+        $baseSellerCharge = '0.00';
+        $baseBuyerCharge = '0.00';
+        switch ($chargePayer) {
+            case 'seller_100':
+                $baseSellerCharge = $originalCharge;
+                break;
+            case 'buyer_100':
+                $baseBuyerCharge = $originalCharge;
+                break;
+            case 'shared_50':
+                $baseSellerCharge = DecimalSafeMath::div($originalCharge, '2.00', 2);
+                $baseBuyerCharge = DecimalSafeMath::sub($originalCharge, $baseSellerCharge, 2);
+                break;
+            case 'custom':
+                $sFraction = DecimalSafeMath::div($sellerPct, '100.00', 4);
+                $baseSellerCharge = DecimalSafeMath::mul($originalCharge, $sFraction, 2);
+                $baseBuyerCharge = DecimalSafeMath::sub($originalCharge, $baseSellerCharge, 2);
+                break;
+        }
+
         $coupon = null;
         $couponDiscount = '0.00';
         $couponError = null;
+        $sellerCharge = $baseSellerCharge;
+        $buyerCharge = $baseBuyerCharge;
 
         if (!empty($couponCode)) {
-            $coupon = Coupon::where('code', $couponCode)->first();
+            $normalizedCode = strtoupper(trim($couponCode));
+            $coupon = Coupon::whereRaw('UPPER(code) = ?', [$normalizedCode])->first();
             if ($coupon) {
-                if ($coupon->isValidForUse()) {
+                if (!$coupon->isValidForUse()) {
+                    $couponError = 'Coupon is invalid, inactive, expired, or depleted.';
+                } elseif ($coupon->min_deal_amount && DecimalSafeMath::comp($cleanAmount, DecimalSafeMath::canonicalize($coupon->min_deal_amount, 2)) < 0) {
+                    $couponError = 'Minimum deal amount of ৳' . DecimalSafeMath::canonicalize($coupon->min_deal_amount, 2) . ' is required for this coupon.';
+                } elseif ($coupon->require_verified && (!$user || !$user->isVerified())) {
+                    $couponError = 'Verified account status (KYC) is required to redeem this coupon.';
+                } elseif ($coupon->new_users_only && $user && Deal::where('initiator_id', $user->id)->where('status', '!=', 'declined')->exists()) {
+                    $couponError = 'This coupon is restricted to new users on their first deal.';
+                } elseif (!empty($coupon->eligible_categories) && is_array($coupon->eligible_categories) && $categoryId && !in_array((int) $categoryId, array_map('intval', $coupon->eligible_categories), true)) {
+                    $couponError = 'This coupon is not valid for the selected deal category.';
+                } else {
                     if ($user) {
                         $userUsage = CouponUsage::where('coupon_id', $coupon->id)
                             ->where('user_id', $user->id)
                             ->count();
-                        if (!$coupon->usage_per_user || $userUsage < $coupon->usage_per_user) {
-                            if ($coupon->discount_type === 'percentage') {
-                                $discFraction = DecimalSafeMath::div((string)$coupon->discount_value, '100.00', 4);
-                                $couponDiscount = DecimalSafeMath::mul($totalCharge, $discFraction, 2);
+                        if ($coupon->usage_per_user && $userUsage >= $coupon->usage_per_user) {
+                            $couponError = 'You have reached the usage limit for this coupon.';
+                        }
+                    }
+
+                    if (!$couponError) {
+                        $feeSide = $coupon->applies_to_fee_side ?: 'all';
+                        $eligibleFeePool = match ($feeSide) {
+                            'buyer'  => $baseBuyerCharge,
+                            'seller' => $baseSellerCharge,
+                            default  => $originalCharge,
+                        };
+
+                        if (DecimalSafeMath::comp($eligibleFeePool, '0.00') <= 0) {
+                            $couponError = "This coupon applies only to {$feeSide}-side fees, which are ৳0.00 under this split.";
+                        } else {
+                            if ($coupon->discount_type === 'fee_waiver') {
+                                $couponDiscount = $eligibleFeePool;
+                            } elseif ($coupon->discount_type === 'percentage') {
+                                $discFraction = DecimalSafeMath::div((string) $coupon->discount_value, '100.00', 4);
+                                $couponDiscount = DecimalSafeMath::mul($eligibleFeePool, $discFraction, 2);
                             } else {
                                 $couponDiscount = DecimalSafeMath::canonicalize($coupon->discount_value, 2);
                             }
-                            if (DecimalSafeMath::comp($couponDiscount, $totalCharge) > 0) {
-                                $couponDiscount = $totalCharge;
+
+                            // Enforce maximum discount cap if configured
+                            if ($coupon->max_discount_amount && DecimalSafeMath::comp((string) $coupon->max_discount_amount, '0.00') > 0) {
+                                $cap = DecimalSafeMath::canonicalize($coupon->max_discount_amount, 2);
+                                if (DecimalSafeMath::comp($couponDiscount, $cap) > 0) {
+                                    $couponDiscount = $cap;
+                                }
                             }
-                            $totalCharge = DecimalSafeMath::sub($totalCharge, $couponDiscount, 2);
-                        } else {
-                            $couponError = 'You have reached the usage limit for this coupon.';
+
+                            // Never exceed eligible platform fee pool (never discount principal or go negative)
+                            if (DecimalSafeMath::comp($couponDiscount, $eligibleFeePool) > 0) {
+                                $couponDiscount = $eligibleFeePool;
+                            }
+
+                            if ($feeSide === 'buyer') {
+                                $buyerCharge = DecimalSafeMath::sub($baseBuyerCharge, $couponDiscount, 2);
+                                $sellerCharge = $baseSellerCharge;
+                                $totalCharge = DecimalSafeMath::add($buyerCharge, $sellerCharge, 2);
+                            } elseif ($feeSide === 'seller') {
+                                $sellerCharge = DecimalSafeMath::sub($baseSellerCharge, $couponDiscount, 2);
+                                $buyerCharge = $baseBuyerCharge;
+                                $totalCharge = DecimalSafeMath::add($buyerCharge, $sellerCharge, 2);
+                            } else {
+                                $totalCharge = DecimalSafeMath::sub($originalCharge, $couponDiscount, 2);
+                                switch ($chargePayer) {
+                                    case 'seller_100':
+                                        $sellerCharge = $totalCharge;
+                                        $buyerCharge = '0.00';
+                                        break;
+                                    case 'buyer_100':
+                                        $buyerCharge = $totalCharge;
+                                        $sellerCharge = '0.00';
+                                        break;
+                                    case 'shared_50':
+                                        $sellerCharge = DecimalSafeMath::div($totalCharge, '2.00', 2);
+                                        $buyerCharge = DecimalSafeMath::sub($totalCharge, $sellerCharge, 2);
+                                        break;
+                                    case 'custom':
+                                        $sFraction = DecimalSafeMath::div($sellerPct, '100.00', 4);
+                                        $sellerCharge = DecimalSafeMath::mul($totalCharge, $sFraction, 2);
+                                        $buyerCharge = DecimalSafeMath::sub($totalCharge, $sellerCharge, 2);
+                                        break;
+                                }
+                            }
                         }
-                    } else {
-                        if ($coupon->discount_type === 'percentage') {
-                            $discFraction = DecimalSafeMath::div((string)$coupon->discount_value, '100.00', 4);
-                            $couponDiscount = DecimalSafeMath::mul($totalCharge, $discFraction, 2);
-                        } else {
-                            $couponDiscount = DecimalSafeMath::canonicalize($coupon->discount_value, 2);
-                        }
-                        if (DecimalSafeMath::comp($couponDiscount, $totalCharge) > 0) {
-                            $couponDiscount = $totalCharge;
-                        }
-                        $totalCharge = DecimalSafeMath::sub($totalCharge, $couponDiscount, 2);
                     }
-                } else {
-                    $couponError = 'Coupon is invalid or expired.';
                 }
             } else {
                 $couponError = 'Coupon not found.';
             }
-        }
-
-        $sellerCharge = '0.00';
-        $buyerCharge = '0.00';
-
-        switch ($chargePayer) {
-            case 'seller_100':
-                $sellerCharge = $totalCharge;
-                break;
-            case 'buyer_100':
-                $buyerCharge = $totalCharge;
-                break;
-            case 'shared_50':
-                $sellerCharge = DecimalSafeMath::div($totalCharge, '2.00', 2);
-                $buyerCharge = DecimalSafeMath::sub($totalCharge, $sellerCharge, 2);
-                break;
-            case 'custom':
-                $sFraction = DecimalSafeMath::div($sellerPct, '100.00', 4);
-                $sellerCharge = DecimalSafeMath::mul($totalCharge, $sFraction, 2);
-                $buyerCharge = DecimalSafeMath::sub($totalCharge, $sellerCharge, 2);
-                break;
         }
 
         $buyerSettlement = DecimalSafeMath::add($cleanAmount, $buyerCharge, 2);
@@ -240,14 +296,21 @@ class DealService
             }
         }
 
+        $categoryId = isset($data['category_id']) ? (int)$data['category_id'] : null;
+
         $calc = $this->calculateCharge(
             $dealAmount,
             $chargePayer,
             $data['coupon_code'] ?? null,
             $user,
             $sellerPct,
-            $buyerPct
+            $buyerPct,
+            $categoryId
         );
+
+        if (!empty($data['coupon_code']) && !empty($calc['coupon_error'])) {
+            throw new RuntimeException($calc['coupon_error']);
+        }
 
         $buyerPays = $calc['buyer_settlement'];
         $sellerGets = $calc['seller_settlement'];
@@ -260,6 +323,21 @@ class DealService
             $user, $data, $counterpartyEmail, $dealAmount, $buyerPays,
             $sellerGets, $totalCharge, $originalCharge, $couponDiscount, $coupon
         ) {
+            if ($coupon) {
+                // Concurrency-safe pessimistic lock preventing race-condition over-redemption
+                $lockedCoupon = Coupon::lockForUpdate()->find($coupon->id);
+                if (!$lockedCoupon || !$lockedCoupon->isValidForUse()) {
+                    throw new RuntimeException('This coupon is no longer valid or its usage limit has been exhausted.');
+                }
+                if ($lockedCoupon->usage_per_user) {
+                    $userRedemptions = CouponUsage::where('coupon_id', $lockedCoupon->id)
+                        ->where('user_id', $user->id)
+                        ->count();
+                    if ($userRedemptions >= $lockedCoupon->usage_per_user) {
+                        throw new RuntimeException('You have reached the maximum per-user limit for this coupon.');
+                    }
+                }
+            }
             $counterparty = User::where('email', $counterpartyEmail)->first();
 
             $deal = Deal::create([

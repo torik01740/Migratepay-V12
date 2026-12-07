@@ -16,6 +16,23 @@ class EnforceSessionTimeout
     public function handle(Request $request, Closure $next): Response
     {
         if (Auth::check()) {
+            $user = Auth::user();
+            if ($user && in_array(strtolower((string) $user->status), ['suspended', 'banned', 'inactive'], true)) {
+                Auth::logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                if ($request->expectsJson() || $request->is('api/*')) {
+                    return response()->json([
+                        'success'           => false,
+                        'message'           => "Your account is {$user->status}. Please contact support.",
+                        'account_restricted' => true,
+                    ], 403);
+                }
+
+                return redirect()->guest('/login')->with('warning', "Your account is {$user->status}. Please contact support.");
+            }
+
             $timeoutMinutes = (int)SystemSetting::get('security.session_timeout_minutes', 30);
 
             if ($timeoutMinutes > 0 && $request->session()->has('last_activity_time')) {

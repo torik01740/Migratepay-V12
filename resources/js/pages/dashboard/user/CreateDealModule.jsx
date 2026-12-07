@@ -13,6 +13,8 @@ import { useAuth } from '../../../hooks/useAuth';
 import { dealsApi } from '../../../services/dashboardApi';
 import authService from '../../../services/auth';
 import { toaster } from '../../../components/feedback/toaster';
+import { MigratePayDatePicker } from '../../../components/common/MigratePayCalendar';
+import { getTodayString } from '../../../utils/calendarDate';
 import {
     DealsIcon,
     WalletIcon,
@@ -876,21 +878,18 @@ export const CreateDealModule = ({ onNavigate }) => {
                                     <Text fontSize="xs" fontWeight="700" color="#0A1128" mb={1.5}>
                                         Deadline (Optional)
                                     </Text>
-                                    <Box style={inputRowStyle}>
-                                        <Box mr={2.5}>
-                                            <CalendarIcon size={16} color="#64748B" />
-                                        </Box>
-                                        <input
-                                            type="date"
-                                            name="deadline"
-                                            value={form.deadline}
-                                            onChange={(e) => setForm({ ...form, deadline: e.target.value })}
-                                            style={{
-                                                ...rawInputStyle,
-                                                cursor: 'pointer',
-                                            }}
-                                        />
-                                    </Box>
+                                    <MigratePayDatePicker
+                                        name="deadline"
+                                        size="md"
+                                        h="44px"
+                                        bg="#F8FAFC"
+                                        borderColor="#E2E8F0"
+                                        borderRadius="10px"
+                                        placeholder="Select deal deadline"
+                                        minDate={getTodayString()}
+                                        value={form.deadline}
+                                        onChange={(val) => setForm({ ...form, deadline: val })}
+                                    />
                                 </Box>
 
                                 <Box minW={0}>

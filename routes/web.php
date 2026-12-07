@@ -1,8 +1,10 @@
 <?php
 
+use App\Http\Controllers\Admin\AdminFinancialController;
 use App\Http\Controllers\Admin\AiAdminController;
 use App\Http\Controllers\Admin\AnalyticsController;
 use App\Http\Controllers\Admin\BannerController;
+use App\Http\Controllers\Admin\BroadcastController;
 use App\Http\Controllers\Admin\CommissionController;
 use App\Http\Controllers\Admin\ConnectAdminController;
 use App\Http\Controllers\Admin\KnowledgeBaseController;
@@ -31,15 +33,9 @@ use Illuminate\Support\Facades\Route;
 
 // ── Public Marketing Pages ────────────────────────────────────────────────────
 Route::get('/', function () {
-    $activeBanner = null;
-    try {
-        if (\Illuminate\Support\Facades\Schema::hasTable('banners')) {
-            $activeBanner = \App\Models\Banner::active()->first();
-        }
-    } catch (\Throwable $e) {
-        $activeBanner = null;
-    }
-    return view('welcome', compact('activeBanner'));
+    $homepageBanners = BannerController::resolveHomepageSlots();
+    $activeBanner = $homepageBanners['above_header'] ?? null;
+    return view('welcome', compact('activeBanner', 'homepageBanners'));
 })->name('home');
 
 Route::get('/about', fn () => view('pages.about'))->name('about');
@@ -112,6 +108,7 @@ Route::get('/api/public/gateway-settings', [PaymentGatewayController::class, 'pu
 Route::get('/api/payment-gateways/public', [PaymentGatewayController::class, 'publicSettings']); // Canonical Alias
 Route::get('/api/public/calculate-charge', [DealController::class, 'calculateChargeAPI']);
 Route::get('/api/public/banners', [BannerController::class, 'publicIndex']);
+Route::post('/api/public/banners/{banner}/track', [BannerController::class, 'publicTrack']);
 Route::get('/api/public/cms/{slug}', [CmsBlogController::class, 'publicCms']);
 Route::get('/api/public/blog', [CmsBlogController::class, 'publicBlogIndex']);
 Route::get('/api/public/blog/{slug}', [CmsBlogController::class, 'publicBlogShow']);
@@ -223,6 +220,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/api/notifications', [NotificationController::class, 'index']);
     Route::post('/api/notifications', [NotificationController::class, 'store']);
     Route::post('/api/notifications/{id}/read', [NotificationController::class, 'markRead']);
+    Route::post('/api/notifications/{id}/click', [NotificationController::class, 'trackClick']);
     Route::post('/api/notifications/read-all', [NotificationController::class, 'markAllRead']);
 
     // Withdrawal Methods & Requests
@@ -269,10 +267,16 @@ Route::middleware('auth')->group(function () {
 Route::middleware(['auth', 'admin'])->group(function () {
     // Canonical Admin Routes (/api/admin/*)
     Route::prefix('api/admin')->group(function () {
-        // Users & Verification
+        // Users, Profile Workspace & Authoritative Verification
         Route::get('/users', [UserController::class, 'index']);
+        Route::get('/users/export', [UserController::class, 'exportUsers']);
+        Route::post('/users/bulk', [UserController::class, 'bulkAction']);
+        Route::get('/users/{user}', [UserController::class, 'show']);
+        Route::put('/users/{user}', [UserController::class, 'updateProfile']);
         Route::put('/users/{user}/status', [UserController::class, 'updateStatus']);
         Route::put('/users/{user}/verification', [UserController::class, 'updateVerification']);
+        Route::post('/users/{user}/wallet-adjustment', [UserController::class, 'walletAdjustment']);
+        Route::post('/users/{user}/notes', [UserController::class, 'addNote']);
 
         // Deposits
         Route::get('/deposits', [DepositController::class, 'adminIndex']);
@@ -299,11 +303,14 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::post('/withdrawals/{id}/reject', [WithdrawalController::class, 'adminReject']);
         Route::post('/withdrawals/{id}/fail', [WithdrawalController::class, 'adminFail']);
 
-        // Coupons
+        // Coupons & Analytics
         Route::get('/coupons', [CouponController::class, 'index']);
+        Route::get('/coupons/analytics', [CouponController::class, 'analytics']);
         Route::post('/coupons', [CouponController::class, 'store']);
         Route::get('/coupons/{id}', [CouponController::class, 'show']);
         Route::put('/coupons/{id}', [CouponController::class, 'update']);
+        Route::post('/coupons/{id}/duplicate', [CouponController::class, 'duplicate']);
+        Route::post('/coupons/{id}/toggle', [CouponController::class, 'toggleStatus']);
         Route::delete('/coupons/{id}', [CouponController::class, 'destroy']);
 
         // Reviews
@@ -315,7 +322,22 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::post('/banners', [BannerController::class, 'store']);
         Route::get('/banners/{banner}', [BannerController::class, 'show']);
         Route::put('/banners/{banner}', [BannerController::class, 'update']);
+        Route::post('/banners/{banner}/duplicate', [BannerController::class, 'duplicate']);
+        Route::post('/banners/{banner}/toggle', [BannerController::class, 'toggleStatus']);
         Route::delete('/banners/{banner}', [BannerController::class, 'destroy']);
+
+        // Broadcast Alerts & Delivery Analytics
+        Route::get('/broadcasts', [BroadcastController::class, 'index']);
+        Route::get('/broadcasts/analytics', [BroadcastController::class, 'analytics']);
+        Route::get('/broadcasts/audience-preview', [BroadcastController::class, 'audiencePreview']);
+        Route::get('/broadcasts/users', [BroadcastController::class, 'userSearch']);
+        Route::post('/broadcasts/test', [BroadcastController::class, 'testSend']);
+        Route::post('/broadcasts', [BroadcastController::class, 'store']);
+        Route::get('/broadcasts/{id}', [BroadcastController::class, 'show']);
+        Route::put('/broadcasts/{id}', [BroadcastController::class, 'update']);
+        Route::post('/broadcasts/{id}/duplicate', [BroadcastController::class, 'duplicate']);
+        Route::post('/broadcasts/{id}/cancel', [BroadcastController::class, 'cancel']);
+        Route::post('/broadcasts/{id}/retry', [BroadcastController::class, 'retry']);
 
         // Support Tickets
         Route::post('/support-tickets/{id}/reply', [SupportTicketController::class, 'reply']);
@@ -330,19 +352,44 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::put('/knowledge-base/{id}', [KnowledgeBaseController::class, 'update']);
         Route::delete('/knowledge-base/{id}', [KnowledgeBaseController::class, 'destroy']);
 
-        // Analytics & Master Ledger
+        // Analytics & Master Ledger Control Center
         Route::get('/reports/ledger', [AnalyticsController::class, 'getLedger']);
         Route::get('/analytics/dashboard', [AnalyticsController::class, 'getDashboardMetrics']);
         Route::get('/analytics/control-tower', [AnalyticsController::class, 'getControlTowerData']);
+
+        Route::prefix('financial')->group(function () {
+            Route::get('/overview', [AdminFinancialController::class, 'overview']);
+            Route::get('/transactions', [AdminFinancialController::class, 'transactions']);
+            Route::get('/transactions/{id}', [AdminFinancialController::class, 'transactionDetail']);
+            Route::get('/reconciliation', [AdminFinancialController::class, 'reconciliation']);
+            Route::get('/expenses', [AdminFinancialController::class, 'expensesIndex']);
+            Route::post('/expenses', [AdminFinancialController::class, 'expenseStore']);
+            Route::post('/expenses/{expense}', [AdminFinancialController::class, 'expenseUpdate']);
+            Route::post('/expenses/{expense}/reverse', [AdminFinancialController::class, 'expenseReverse']);
+            Route::get('/expenses/{expense}/receipt', [AdminFinancialController::class, 'expenseReceipt']);
+            Route::get('/export/pdf', [AdminFinancialController::class, 'exportPdf']);
+            Route::get('/export/excel', [AdminFinancialController::class, 'exportExcel']);
+        });
 
         // Commission Tiers & Pricing Simulation
         Route::get('/commissions', [CommissionController::class, 'index']);
         Route::post('/commissions', [CommissionController::class, 'update']);
         Route::post('/commissions/simulate', [CommissionController::class, 'simulate']);
 
-        // Gateways
+        // Payment Vault (Gateways CRUD, Assets, Test Connection & Analytics)
         Route::get('/gateway-settings', [PaymentGatewayController::class, 'adminIndex']);
         Route::post('/gateway-settings/{gateway}', [PaymentGatewayController::class, 'adminUpdate']);
+        Route::prefix('payment-gateways')->group(function () {
+            Route::get('/', [PaymentGatewayController::class, 'adminIndex']);
+            Route::post('/', [PaymentGatewayController::class, 'adminStore']);
+            Route::post('/upload-asset', [PaymentGatewayController::class, 'uploadAsset']);
+            Route::get('/transactions', [PaymentGatewayController::class, 'adminTransactions']);
+            Route::put('/{gateway}', [PaymentGatewayController::class, 'adminUpdate']);
+            Route::post('/{gateway}/duplicate', [PaymentGatewayController::class, 'adminDuplicate']);
+            Route::post('/{gateway}/toggle', [PaymentGatewayController::class, 'adminToggleStatus']);
+            Route::post('/{gateway}/test-connection', [PaymentGatewayController::class, 'adminTestConnection']);
+            Route::delete('/{gateway}', [PaymentGatewayController::class, 'adminDestroy']);
+        });
 
         // Media Vault Asset Library
         Route::get('/media', [MediaController::class, 'index']);

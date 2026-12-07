@@ -27,6 +27,8 @@ import {
     ChevronDownIcon,
     ShieldIcon,
     ChevronRightIcon,
+    MegaphoneIcon,
+    TagIcon,
 } from '../common/Icons';
 
 export const Sidebar = ({
@@ -40,13 +42,27 @@ export const Sidebar = ({
     const { user, logout } = useAuth();
     const [connectUnread, setConnectUnread] = useState(0);
     const isProfileNav = ['Profile', 'ProfilePublic', 'ProfileEdit', 'WithdrawalMethods'].includes(activeNav);
-    const [profileMenuOpen, setProfileMenuOpen] = useState(isProfileNav);
+    const isCouponsNav = ['Coupons', 'CouponEditor', 'CouponAnalytics'].includes(activeNav);
+    const isBroadcastsNav = ['Announcements', 'BroadcastComposer', 'BroadcastAnalytics'].includes(activeNav);
+
+    const [openSubmenus, setOpenSubmenus] = useState({
+        Profile: isProfileNav,
+        CouponsGroup: isCouponsNav,
+        BroadcastsGroup: isBroadcastsNav,
+    });
 
     useEffect(() => {
-        if (isProfileNav) {
-            setProfileMenuOpen(true);
-        }
-    }, [isProfileNav]);
+        setOpenSubmenus((prev) => ({
+            ...prev,
+            ...(isProfileNav ? { Profile: true } : {}),
+            ...(isCouponsNav ? { CouponsGroup: true } : {}),
+            ...(isBroadcastsNav ? { BroadcastsGroup: true } : {}),
+        }));
+    }, [isProfileNav, isCouponsNav, isBroadcastsNav]);
+
+    const toggleSubmenu = (key) => {
+        setOpenSubmenus((prev) => ({ ...prev, [key]: !prev[key] }));
+    };
 
     useEffect(() => {
         if (portal !== 'user' || !user?.id) return;
@@ -123,9 +139,27 @@ export const Sidebar = ({
         {
             title: 'Promotion & Marketing',
             items: [
-                { id: 'Banners', label: 'Notice Banners', icon: ExternalLinkIcon },
-                { id: 'Coupons', label: 'Fee Coupons', icon: WalletIcon },
-                { id: 'Announcements', label: 'Broadcast Alerts', icon: BellIcon },
+                { id: 'Banners', label: 'Notice Banners', icon: MegaphoneIcon },
+                {
+                    id: 'CouponsGroup',
+                    label: 'Fee Coupons',
+                    icon: TagIcon,
+                    children: [
+                        { id: 'Coupons', label: 'Coupon Management' },
+                        { id: 'CouponEditor', label: 'Coupon Editor' },
+                        { id: 'CouponAnalytics', label: 'Coupon Analytics' },
+                    ],
+                },
+                {
+                    id: 'BroadcastsGroup',
+                    label: 'Broadcast Alerts',
+                    icon: BellIcon,
+                    children: [
+                        { id: 'Announcements', label: 'Broadcast Dashboard' },
+                        { id: 'BroadcastComposer', label: 'Broadcast Composer' },
+                        { id: 'BroadcastAnalytics', label: 'Broadcast Analytics' },
+                    ],
+                },
             ],
         },
         {
@@ -313,6 +347,7 @@ export const Sidebar = ({
                         const isActive = hasChildren ? isChildActive : activeNav === item.id;
 
                         if (hasChildren) {
+                            const isSubOpen = Boolean(openSubmenus[item.id]);
                             return (
                                 <Box key={item.id} w="100%">
                                     <Flex
@@ -324,7 +359,7 @@ export const Sidebar = ({
                                         borderRadius="lg"
                                         cursor="pointer"
                                         transition="all 0.15s ease-in-out"
-                                        bg={isActive && !profileMenuOpen ? '#1769FF' : isActive ? 'whiteAlpha.150' : 'transparent'}
+                                        bg={isActive && !isSubOpen ? '#1769FF' : isActive ? 'whiteAlpha.150' : 'transparent'}
                                         color={isActive ? 'white' : 'whiteAlpha.800'}
                                         fontWeight={isActive ? '700' : '500'}
                                         fontSize="sm"
@@ -335,16 +370,14 @@ export const Sidebar = ({
                                             bg: isActive ? 'whiteAlpha.200' : 'whiteAlpha.100',
                                             color: 'white',
                                         }}
-                                        onClick={() => {
-                                            setProfileMenuOpen((prev) => !prev);
-                                        }}
+                                        onClick={() => toggleSubmenu(item.id)}
                                     >
                                         <HStack gap={3}>
                                             <Icon size={18} color={isActive ? '#FFFFFF' : '#94A3B8'} />
                                             <Text as="span">{item.label}</Text>
                                         </HStack>
                                         <Box
-                                            transform={profileMenuOpen ? 'rotate(180deg)' : 'rotate(0deg)'}
+                                            transform={isSubOpen ? 'rotate(180deg)' : 'rotate(0deg)'}
                                             transition="transform 0.15s ease"
                                             display="flex"
                                             alignItems="center"
@@ -353,7 +386,7 @@ export const Sidebar = ({
                                         </Box>
                                     </Flex>
 
-                                    {profileMenuOpen && (
+                                    {isSubOpen && (
                                         <VStack align="stretch" gap={1} pl={7} pr={1} pt={1} pb={1}>
                                             {item.children.map((sub) => {
                                                 const subActive = activeNav === sub.id || (sub.id === 'Profile' && activeNav === 'ProfilePublic');

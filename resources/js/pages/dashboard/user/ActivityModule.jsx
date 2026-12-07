@@ -16,6 +16,7 @@ import { useAuth } from '../../../hooks/useAuth';
 import { financeApi } from '../../../services/dashboardApi';
 import authService from '../../../services/auth';
 import { toaster } from '../../../components/feedback/toaster';
+import { MigratePayDateRangePicker } from '../../../components/common/MigratePayCalendar';
 import {
     WalletIcon,
     DepositIcon,
@@ -732,29 +733,42 @@ export const ActivityModule = () => {
 
                     <Box>
                         <Text fontSize="xs" fontWeight="700" color="#475569" mb={1}>Date Range</Text>
-                        <select
-                            aria-label="Date Range"
-                            value={draftFilters.date_preset}
-                            onChange={(e) => setDraftFilters({ ...draftFilters, date_preset: e.target.value })}
-                            style={{
-                                width: '100%',
-                                height: '38px',
-                                borderRadius: '10px',
-                                border: '1px solid #CBD5E1',
-                                padding: '0 10px',
-                                fontSize: '13px',
-                                fontWeight: '600',
-                                color: '#0A1128',
-                                backgroundColor: 'white',
+                        <MigratePayDateRangePicker
+                            w="100%"
+                            h="38px"
+                            size="sm"
+                            borderRadius="10px"
+                            borderColor="#CBD5E1"
+                            align="left"
+                            placeholder="All Time"
+                            preset={draftFilters.date_preset}
+                            dateFrom={draftFilters.date_from}
+                            dateTo={draftFilters.date_to}
+                            presets={[
+                                { id: 'all', label: 'All Time' },
+                                { id: 'today', label: 'Today' },
+                                { id: 'yesterday', label: 'Yesterday' },
+                                { id: '7d', label: 'Last 7 Days' },
+                                { id: '30d', label: 'Last 30 Days' },
+                                { id: '90d', label: 'Last 90 Days' },
+                                { id: 'this_month', label: 'This Month' },
+                                { id: 'last_month', label: 'Last Month' },
+                                { id: 'this_quarter', label: 'This Quarter' },
+                                { id: 'this_year', label: 'This Year' },
+                                { id: 'custom', label: 'Custom Range' },
+                            ]}
+                            onApply={({ preset, dateFrom, dateTo }) => {
+                                const backendPresets = new Set(['all', '7d', '30d', '90d', 'this_month', 'custom']);
+                                if (preset === 'all') {
+                                    setDraftFilters({ ...draftFilters, date_preset: 'all', date_from: '', date_to: '' });
+                                } else if (backendPresets.has(preset) && preset !== 'custom') {
+                                    setDraftFilters({ ...draftFilters, date_preset: preset, date_from: '', date_to: '' });
+                                } else {
+                                    setDraftFilters({ ...draftFilters, date_preset: 'custom', date_from: dateFrom, date_to: dateTo });
+                                }
                             }}
-                        >
-                            <option value="all">All Time</option>
-                            <option value="7d">Last 7 Days</option>
-                            <option value="30d">Last 30 Days</option>
-                            <option value="90d">Last 90 Days</option>
-                            <option value="this_month">This Month</option>
-                            <option value="custom">Custom Dates</option>
-                        </select>
+                            onClear={() => setDraftFilters({ ...draftFilters, date_preset: 'all', date_from: '', date_to: '' })}
+                        />
                     </Box>
 
                     <Box>
@@ -782,33 +796,6 @@ export const ActivityModule = () => {
                         </Flex>
                     </Box>
                 </Grid>
-
-                {draftFilters.date_preset === 'custom' && (
-                    <Grid templateColumns={{ base: '1fr', sm: '1fr 1fr' }} gap={3.5} mb={3.5}>
-                        <Box>
-                            <Text fontSize="xs" fontWeight="700" color="#475569" mb={1}>From Date</Text>
-                            <Input
-                                type="date"
-                                size="sm"
-                                borderRadius="10px"
-                                borderColor="#CBD5E1"
-                                value={draftFilters.date_from}
-                                onChange={(e) => setDraftFilters({ ...draftFilters, date_from: e.target.value })}
-                            />
-                        </Box>
-                        <Box>
-                            <Text fontSize="xs" fontWeight="700" color="#475569" mb={1}>To Date</Text>
-                            <Input
-                                type="date"
-                                size="sm"
-                                borderRadius="10px"
-                                borderColor="#CBD5E1"
-                                value={draftFilters.date_to}
-                                onChange={(e) => setDraftFilters({ ...draftFilters, date_to: e.target.value })}
-                            />
-                        </Box>
-                    </Grid>
-                )}
 
                 <Flex
                     direction={{ base: 'column', md: 'row' }}

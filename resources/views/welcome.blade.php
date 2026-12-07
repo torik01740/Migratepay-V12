@@ -1331,37 +1331,8 @@
 </head>
 <body>
 
-    <!-- PHP Banner Logic (Preserved) -->
-    @if(isset($activeBanner) && $activeBanner)
-    @php
-        $design = is_array($activeBanner->design) ? $activeBanner->design : json_decode($activeBanner->design, true) ?? [];
-        $elements = is_array($activeBanner->elements) ? $activeBanner->elements : json_decode($activeBanner->elements, true) ?? [];
-        $bgColor = $design['bg_color'] ?? '#0f172a';
-        $textColor = $design['text_color'] ?? '#ffffff';
-    @endphp
-    <div id="marketing-banner" style="background-color: {{ $bgColor }}; color: {{ $textColor }}; display: flex; align-items: center; justify-content: center; gap: 24px; padding: 12px 24px; position: relative; transition: all 0.3s ease; flex-wrap: wrap; z-index: 2000;">
-        @foreach($elements as $element)
-            @if($element['type'] === 'heading')
-                <strong style="font-size: {{ $element['fontSize'] ?? 16 }}px; font-weight: {{ $element['fontWeight'] ?? 800 }}; letter-spacing: 0.05em; text-transform: uppercase;">{{ $element['content'] }}</strong>
-            @elseif($element['type'] === 'description')
-                <span style="font-size: {{ $element['fontSize'] ?? 14 }}px; font-weight: 500;">{{ $element['content'] }}</span>
-            @elseif($element['type'] === 'button')
-                <a href="{{ $element['link'] ?? '#' }}" style="background: {{ $textColor }}; color: {{ $bgColor }}; padding: 6px 20px; border-radius: 100px; font-weight: 800; font-size: 13px; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); transition: transform 0.2s;">
-                    {{ str_replace('→', '', $element['content']) }}
-                    @if(str_contains($element['content'], '→') || str_contains($element['content'], '➔'))
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
-                    @endif
-                </a>
-            @endif
-        @endforeach
-        
-        @if($design['show_close'] ?? true)
-            <button onclick="document.getElementById('marketing-banner').style.display='none'; document.getElementById('site-header').style.top='0';" style="position: absolute; right: 24px; top: 50%; transform: translateY(-50%); background: none; border: none; color: {{ $textColor }}; cursor: pointer; font-size: 20px; opacity: 0.7; padding: 5px; display: flex; align-items: center; justify-content: center; transition: opacity 0.2s;" onmouseover="this.style.opacity='1'" onmouseout="this.style.opacity='0.7'">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-            </button>
-        @endif
-    </div>
-    @endif
+    <!-- Slot 1: Above Navigation/Header -->
+    @include('partials.homepage-banner-slot', ['slot' => 'above_header'])
 
     <!-- Header -->
     <header id="site-header">
@@ -1415,6 +1386,8 @@
 
     <!-- Hero Section -->
     <section class="hero">
+        <!-- Slot 2: Below Navigation/Header -->
+        @include('partials.homepage-banner-slot', ['slot' => 'below_header'])
         <div class="hero-bg-shape-1"></div>
         <div class="hero-bg-shape-2"></div>
         <div class="container hero-container">
@@ -1761,6 +1734,9 @@
             </div>
         </div>
     </section>
+
+    <!-- Slot 3: Between Homepage Sections -->
+    @include('partials.homepage-banner-slot', ['slot' => 'between_sections'])
 
     <!-- 3 Guarantees Section -->
     <section class="guarantees-section" id="guarantees">
@@ -2257,6 +2233,9 @@
     </section>
 
     <!-- Final CTA -->
+    <!-- Slot 4: Promotional Area Before CTA -->
+    @include('partials.homepage-banner-slot', ['slot' => 'promo_section'])
+
     <section class="cta-section">
         <div class="cta-bg-shape"></div>
         <div class="container cta-container reveal">
@@ -2268,6 +2247,9 @@
             </div>
         </div>
     </section>
+
+    <!-- Slot 5: Above Footer -->
+    @include('partials.homepage-banner-slot', ['slot' => 'above_footer'])
 
     @include('partials.footer')
 

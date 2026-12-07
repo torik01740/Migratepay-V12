@@ -15,6 +15,7 @@ import {
 } from '@chakra-ui/react';
 import adminApi from '../../../../services/adminApi';
 import { toaster } from '../../../../components/feedback/toaster';
+import { MigratePayDatePicker } from '../../../../components/common/MigratePayCalendar';
 import {
     ArrowLeftIcon,
     CheckCircleIcon,
@@ -230,6 +231,7 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
     const [slugCustomized, setSlugCustomized] = useState(Boolean(initialPost?.slug));
     const [tagInput, setTagInput] = useState('');
     const [customCategory, setCustomCategory] = useState('');
+    const [featuredDragOver, setFeaturedDragOver] = useState(false);
     const [saveState, setSaveState] = useState(isNew ? 'unsaved' : 'saved'); // 'saved' | 'saving' | 'unsaved' | 'failed'
     const [lastSavedAt, setLastSavedAt] = useState(initialPost?.updated_at || null);
     const [fullscreen, setFullscreen] = useState(false);
@@ -485,15 +487,21 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
         }
     };
 
-    const handleDirectFeaturedUpload = async (e) => {
-        const file = e.target.files?.[0];
+    const uploadFeaturedFile = async (file) => {
         if (!file) return;
+        if (!file.type || !file.type.startsWith('image/')) {
+            toaster.create({ title: 'Invalid File Type', description: 'Please drop or select a valid image file (PNG, JPG, WEBP, GIF).', type: 'error' });
+            return;
+        }
         const fd = new FormData();
         fd.append('file', file);
         try {
             const res = await adminApi.uploadMedia(fd);
             if (res?.success && res.media) {
                 updateField('featured_image', res.media.url);
+                if (!form.featured_image_alt && res.media.alt_text) {
+                    updateField('featured_image_alt', res.media.alt_text);
+                }
                 toaster.create({ title: 'Image Uploaded', description: 'Uploaded to Media Vault and attached.', type: 'success' });
             }
         } catch (err) {
@@ -501,6 +509,19 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
         } finally {
             if (uploadFeaturedRef.current) uploadFeaturedRef.current.value = '';
         }
+    };
+
+    const handleDirectFeaturedUpload = async (e) => {
+        const file = e.target.files?.[0];
+        await uploadFeaturedFile(file);
+    };
+
+    const handleFeaturedDrop = async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setFeaturedDragOver(false);
+        const file = e.dataTransfer?.files?.[0];
+        await uploadFeaturedFile(file);
     };
 
     const handleAddTag = (e) => {
@@ -556,93 +577,85 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
             bg={fullscreen ? '#F5F7FC' : 'transparent'}
             p={fullscreen ? 4 : 0}
             overflowY={fullscreen ? 'auto' : undefined}
+            spaceY={4}
         >
-            {/* Editor Header */}
-            <Flex
+            {/* SECTION A — Top Header Inside Main Workspace (Actions + Full-Width Title & Slug) */}
+            <Box
                 bg="white"
                 borderRadius="2xl"
                 borderWidth="1px"
                 borderColor="#E5EAF2"
                 px={{ base: 4, md: 5 }}
-                py={3.5}
-                mb={4}
-                justify="space-between"
-                align="center"
-                gap={3}
-                flexWrap="wrap"
+                py={4}
                 boxShadow="0 2px 10px rgba(16, 24, 40, 0.03)"
             >
-                <HStack gap={3} minW={0} flex={1}>
-                    <Button
-                        size="xs"
-                        variant="outline"
-                        borderRadius="xl"
-                        borderColor="#D0D5DD"
-                        onClick={handleAttemptBack}
-                    >
-                        <ArrowLeftIcon size={14} style={{ marginRight: '5px' }} />
-                        Back to Blog Management
-                    </Button>
-                    <Text fontSize="sm" fontWeight="800" color="#101828" truncate>
-                        {form.title || 'New Post'}
-                    </Text>
-                    <Badge bg={saveStatusBadge.bg} color={saveStatusBadge.color} borderRadius="full" px={2.5} py={0.5} fontSize="2xs" fontWeight="800">
-                        {saveStatusBadge.label}
-                    </Badge>
-                </HStack>
-
-                <HStack gap={2} flexWrap="wrap">
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        borderRadius="xl"
-                        borderColor="#D0D5DD"
-                        fontWeight="700"
-                        onClick={() => savePost('draft')}
-                        disabled={saveState === 'saving'}
-                    >
-                        Save Draft
-                    </Button>
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        borderRadius="xl"
-                        borderColor="#D0D5DD"
-                        fontWeight="700"
-                        onClick={() => setPreviewOpen(true)}
-                    >
-                        Preview
-                    </Button>
-                    <Button
-                        size="sm"
-                        bg="#155EEF"
-                        color="white"
-                        borderRadius="xl"
-                        px={4}
-                        fontWeight="700"
-                        _hover={{ bg: '#1249C4' }}
-                        onClick={() => savePost(form.status === 'scheduled' ? 'scheduled' : 'published')}
-                        disabled={saveState === 'saving'}
-                    >
-                        <SendIcon size={14} style={{ marginRight: '6px' }} />
-                        {form.status === 'scheduled' ? 'Schedule Post' : 'Publish Post'}
-                    </Button>
-                </HStack>
-            </Flex>
-
-            {/* 3-Column Professional Workspace */}
-            <Grid
-                templateColumns={fullscreen ? { base: '1fr' } : { base: '1fr', lg: '275px 1fr', xl: '275px 1fr 305px' }}
-                gap={4}
-                alignItems="start"
-            >
-                {/* Left Panel: Post Details */}
-                {!fullscreen && (
-                    <VStack align="stretch" gap={4} bg="white" borderRadius="2xl" borderWidth="1px" borderColor="#E5EAF2" p={4}>
-                        <Text fontSize="sm" fontWeight="800" color="#101828">
-                            Post Details
+                <Flex
+                    justify="space-between"
+                    align="center"
+                    gap={3}
+                    flexWrap="wrap"
+                    mb={!fullscreen ? 4 : 0}
+                >
+                    <HStack gap={3} minW={0} flex={1}>
+                        <Button
+                            size="xs"
+                            variant="outline"
+                            borderRadius="xl"
+                            borderColor="#D0D5DD"
+                            onClick={handleAttemptBack}
+                        >
+                            <ArrowLeftIcon size={14} style={{ marginRight: '5px' }} />
+                            Back to Blog Management
+                        </Button>
+                        <Text fontSize="sm" fontWeight="800" color="#101828" truncate>
+                            {form.title || 'New Post'}
                         </Text>
+                        <Badge bg={saveStatusBadge.bg} color={saveStatusBadge.color} borderRadius="full" px={2.5} py={0.5} fontSize="2xs" fontWeight="800">
+                            {saveStatusBadge.label}
+                        </Badge>
+                    </HStack>
 
+                    <HStack gap={2} flexWrap="wrap">
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            borderRadius="xl"
+                            borderColor="#D0D5DD"
+                            fontWeight="700"
+                            onClick={() => savePost('draft')}
+                            disabled={saveState === 'saving'}
+                        >
+                            Save Draft
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            borderRadius="xl"
+                            borderColor="#D0D5DD"
+                            fontWeight="700"
+                            onClick={() => setPreviewOpen(true)}
+                        >
+                            Preview
+                        </Button>
+                        <Button
+                            size="sm"
+                            bg="#155EEF"
+                            color="white"
+                            borderRadius="xl"
+                            px={4}
+                            fontWeight="700"
+                            _hover={{ bg: '#1249C4' }}
+                            onClick={() => savePost(form.status === 'scheduled' ? 'scheduled' : 'published')}
+                            disabled={saveState === 'saving'}
+                        >
+                            <SendIcon size={14} style={{ marginRight: '6px' }} />
+                            {form.status === 'scheduled' ? 'Schedule Post' : 'Publish Post'}
+                        </Button>
+                    </HStack>
+                </Flex>
+
+                {!fullscreen && (
+                    <VStack align="stretch" gap={3} pt={3} borderTopWidth="1px" borderColor="#F2F4F7">
                         <Box>
                             <Flex justify="space-between" mb={1}>
                                 <Text fontSize="xs" fontWeight="700" color="#344054">Title *</Text>
@@ -677,141 +690,17 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
                                 </Button>
                             </HStack>
                         </Box>
-
-                        <Box>
-                            <Flex justify="space-between" mb={1}>
-                                <Text fontSize="xs" fontWeight="700" color="#344054">Excerpt / Summary</Text>
-                                <Text fontSize="2xs" color="#667085">{form.excerpt.length}/300</Text>
-                            </Flex>
-                            <Textarea
-                                size="sm"
-                                rows={3}
-                                borderRadius="xl"
-                                value={form.excerpt}
-                                onChange={(e) => updateField('excerpt', e.target.value)}
-                                placeholder="Short summary displayed on cards and meta fallbacks..."
-                            />
-                        </Box>
-
-                        <Box>
-                            <Text fontSize="xs" fontWeight="700" color="#344054" mb={1}>Category</Text>
-                            <Box
-                                as="select"
-                                w="100%"
-                                h="36px"
-                                px={3}
-                                borderRadius="xl"
-                                borderWidth="1px"
-                                borderColor="#D0D5DD"
-                                bg="white"
-                                fontSize="xs"
-                                fontWeight="600"
-                                value={form.category}
-                                onChange={(e) => updateField('category', e.target.value)}
-                            >
-                                {categoryOptions.map((c) => (
-                                    <option key={c} value={c}>{c}</option>
-                                ))}
-                            </Box>
-                            <HStack mt={1.5} gap={1.5}>
-                                <Input
-                                    size="xs"
-                                    borderRadius="lg"
-                                    placeholder="Or add new category..."
-                                    value={customCategory}
-                                    onChange={(e) => setCustomCategory(e.target.value)}
-                                />
-                                <Button
-                                    size="xs"
-                                    variant="outline"
-                                    borderRadius="lg"
-                                    onClick={() => {
-                                        if (customCategory.trim()) {
-                                            updateField('category', customCategory.trim());
-                                            setCustomCategory('');
-                                        }
-                                    }}
-                                >
-                                    Use
-                                </Button>
-                            </HStack>
-                        </Box>
-
-                        <Box>
-                            <Text fontSize="xs" fontWeight="700" color="#344054" mb={1}>Tags</Text>
-                            <Flex gap={1.5} flexWrap="wrap" mb={form.tags.length > 0 ? 2 : 0}>
-                                {form.tags.map((tag) => (
-                                    <Badge
-                                        key={tag}
-                                        bg="#EFF6FF"
-                                        color="#155EEF"
-                                        borderRadius="full"
-                                        px={2.5}
-                                        py={0.5}
-                                        fontSize="2xs"
-                                        fontWeight="700"
-                                        cursor="pointer"
-                                        onClick={() => updateField('tags', form.tags.filter((t) => t !== tag))}
-                                    >
-                                        {tag} ×
-                                    </Badge>
-                                ))}
-                            </Flex>
-                            <Input
-                                size="sm"
-                                borderRadius="xl"
-                                value={tagInput}
-                                onChange={(e) => setTagInput(e.target.value)}
-                                onKeyDown={handleAddTag}
-                                placeholder="Type tag & press Enter..."
-                            />
-                        </Box>
-
-                        <Box>
-                            <Text fontSize="xs" fontWeight="700" color="#344054" mb={1.5}>Featured Image</Text>
-                            <input type="file" accept="image/*" ref={uploadFeaturedRef} style={{ display: 'none' }} onChange={handleDirectFeaturedUpload} />
-                            {form.featured_image ? (
-                                <Box borderRadius="xl" overflow="hidden" borderWidth="1px" borderColor="#E5EAF2" mb={2}>
-                                    <img
-                                        src={form.featured_image}
-                                        alt={form.featured_image_alt || form.title}
-                                        style={{ width: '100%', height: '130px', objectFit: 'cover', display: 'block' }}
-                                    />
-                                </Box>
-                            ) : (
-                                <Flex h="92px" borderRadius="xl" bg="#F8FAFC" borderWidth="1px" borderStyle="dashed" borderColor="#CBD5E1" align="center" justify="center" mb={2}>
-                                    <Text fontSize="xs" color="#667085">No featured image set</Text>
-                                </Flex>
-                            )}
-                            <HStack gap={1.5} flexWrap="wrap" mb={2}>
-                                <Button size="xs" bg="#EFF6FF" color="#155EEF" borderRadius="lg" onClick={() => setMediaPickerTarget('featured')}>
-                                    Media Vault
-                                </Button>
-                                <Button size="xs" variant="outline" borderRadius="lg" onClick={() => uploadFeaturedRef.current?.click()}>
-                                    Upload New
-                                </Button>
-                                {form.featured_image && (
-                                    <Button size="xs" variant="ghost" color="#F04438" onClick={() => updateField('featured_image', '')}>
-                                        Remove
-                                    </Button>
-                                )}
-                            </HStack>
-
-                            <Text fontSize="2xs" fontWeight="700" color="#344054" mb={1}>
-                                Featured Image Alt Text (Accessibility)
-                            </Text>
-                            <Input
-                                size="xs"
-                                borderRadius="lg"
-                                value={form.featured_image_alt}
-                                onChange={(e) => updateField('featured_image_alt', e.target.value)}
-                                placeholder="Describe the image for screen readers..."
-                            />
-                        </Box>
                     </VStack>
                 )}
+            </Box>
 
-                {/* Center Panel: Rich-Text WYSIWYG Editor */}
+            {/* SECTION B — Main Two-Column Content Area (Wider Left Editor + Narrower Right Sidebar) */}
+            <Grid
+                templateColumns={fullscreen ? { base: '1fr' } : { base: '1fr', md: 'minmax(0, 62%) minmax(260px, 38%)', xl: 'minmax(0, 68%) minmax(310px, 32%)' }}
+                gap={4}
+                alignItems="start"
+            >
+                {/* LEFT COLUMN: Rich-Text WYSIWYG Editor */}
                 <Box bg="white" borderRadius="2xl" borderWidth="1px" borderColor="#E5EAF2" overflow="hidden" display="flex" flexDirection="column">
                     {/* Grouped Rich Formatting Toolbar */}
                     <Flex
@@ -991,10 +880,10 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
                     </Flex>
                 </Box>
 
-                {/* Right Panel: Publishing & SEO Settings */}
+                {/* RIGHT COLUMN: Publishing Settings -> Category -> Tags -> Featured Image */}
                 {!fullscreen && (
                     <VStack align="stretch" gap={4}>
-                        {/* Publishing Card */}
+                        {/* 1. Publishing Settings */}
                         <Box bg="white" borderRadius="2xl" borderWidth="1px" borderColor="#E5EAF2" p={4}>
                             <Text fontSize="sm" fontWeight="800" color="#101828" mb={3}>
                                 Publishing Settings
@@ -1026,12 +915,13 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
                                 {form.status === 'scheduled' && (
                                     <Box>
                                         <Text fontSize="xs" fontWeight="700" color="#344054" mb={1}>Schedule Date & Time</Text>
-                                        <Input
+                                        <MigratePayDatePicker
                                             size="sm"
-                                            type="datetime-local"
                                             borderRadius="xl"
+                                            enableTime
+                                            placeholder="Select publish date & time"
                                             value={form.scheduled_at}
-                                            onChange={(e) => updateField('scheduled_at', e.target.value)}
+                                            onChange={(val) => updateField('scheduled_at', val)}
                                         />
                                     </Box>
                                 )}
@@ -1056,148 +946,341 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
                             </VStack>
                         </Box>
 
-                        {/* SEO & Social Settings Card */}
+                        {/* 2. Category */}
                         <Box bg="white" borderRadius="2xl" borderWidth="1px" borderColor="#E5EAF2" p={4}>
-                            <Text fontSize="sm" fontWeight="800" color="#101828" mb={3}>
-                                SEO & Social Metadata
+                            <Text fontSize="sm" fontWeight="800" color="#101828" mb={2.5}>
+                                Category
                             </Text>
-                            <VStack align="stretch" gap={3}>
-                                <Box>
-                                    <Flex justify="space-between" mb={1}>
-                                        <Text fontSize="xs" fontWeight="700" color="#344054">Meta Title</Text>
-                                        <Text fontSize="2xs" color={seoTitle.length > 65 ? '#F79009' : '#667085'}>
-                                            {form.meta_title.length}/60
+                            <Box
+                                as="select"
+                                w="100%"
+                                h="36px"
+                                px={3}
+                                borderRadius="xl"
+                                borderWidth="1px"
+                                borderColor="#D0D5DD"
+                                bg="white"
+                                fontSize="xs"
+                                fontWeight="600"
+                                value={form.category}
+                                onChange={(e) => updateField('category', e.target.value)}
+                            >
+                                {categoryOptions.map((c) => (
+                                    <option key={c} value={c}>{c}</option>
+                                ))}
+                            </Box>
+                            <HStack mt={2} gap={1.5}>
+                                <Input
+                                    size="xs"
+                                    borderRadius="lg"
+                                    placeholder="Or add new category..."
+                                    value={customCategory}
+                                    onChange={(e) => setCustomCategory(e.target.value)}
+                                />
+                                <Button
+                                    size="xs"
+                                    variant="outline"
+                                    borderRadius="lg"
+                                    onClick={() => {
+                                        if (customCategory.trim()) {
+                                            updateField('category', customCategory.trim());
+                                            setCustomCategory('');
+                                        }
+                                    }}
+                                >
+                                    Use
+                                </Button>
+                            </HStack>
+                        </Box>
+
+                        {/* 3. Tags */}
+                        <Box bg="white" borderRadius="2xl" borderWidth="1px" borderColor="#E5EAF2" p={4}>
+                            <Text fontSize="sm" fontWeight="800" color="#101828" mb={2.5}>
+                                Tags
+                            </Text>
+                            <Flex gap={1.5} flexWrap="wrap" mb={form.tags.length > 0 ? 2 : 0}>
+                                {form.tags.map((tag) => (
+                                    <Badge
+                                        key={tag}
+                                        bg="#EFF6FF"
+                                        color="#155EEF"
+                                        borderRadius="full"
+                                        px={2.5}
+                                        py={0.5}
+                                        fontSize="2xs"
+                                        fontWeight="700"
+                                        cursor="pointer"
+                                        onClick={() => updateField('tags', form.tags.filter((t) => t !== tag))}
+                                    >
+                                        {tag} ×
+                                    </Badge>
+                                ))}
+                            </Flex>
+                            <Input
+                                size="sm"
+                                borderRadius="xl"
+                                value={tagInput}
+                                onChange={(e) => setTagInput(e.target.value)}
+                                onKeyDown={handleAddTag}
+                                placeholder="Type tag & press Enter..."
+                            />
+                        </Box>
+
+                        {/* 4. Featured Image (Drag & Drop + Media Vault + Alt Text) */}
+                        <Box bg="white" borderRadius="2xl" borderWidth="1px" borderColor="#E5EAF2" p={4}>
+                            <Text fontSize="sm" fontWeight="800" color="#101828" mb={2.5}>
+                                Featured Image
+                            </Text>
+                            <input type="file" accept="image/*" ref={uploadFeaturedRef} style={{ display: 'none' }} onChange={handleDirectFeaturedUpload} />
+                            <Box
+                                onDragOver={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setFeaturedDragOver(true);
+                                }}
+                                onDragLeave={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setFeaturedDragOver(false);
+                                }}
+                                onDrop={handleFeaturedDrop}
+                                borderRadius="xl"
+                                borderWidth={featuredDragOver ? '2px' : '1px'}
+                                borderStyle={form.featured_image && !featuredDragOver ? 'solid' : 'dashed'}
+                                borderColor={featuredDragOver ? '#155EEF' : form.featured_image ? '#E5EAF2' : '#CBD5E1'}
+                                bg={featuredDragOver ? '#EFF6FF' : form.featured_image ? 'transparent' : '#F8FAFC'}
+                                overflow="hidden"
+                                mb={2.5}
+                                transition="all 0.15s ease"
+                                position="relative"
+                            >
+                                {form.featured_image ? (
+                                    <Box position="relative">
+                                        <img
+                                            src={form.featured_image}
+                                            alt={form.featured_image_alt || form.title}
+                                            style={{ width: '100%', height: '140px', objectFit: 'cover', display: 'block', opacity: featuredDragOver ? 0.5 : 1 }}
+                                        />
+                                        {featuredDragOver && (
+                                            <Flex position="absolute" inset={0} align="center" justify="center" bg="rgba(21, 94, 239, 0.14)">
+                                                <Text fontSize="xs" fontWeight="800" color="#155EEF" bg="white" px={3} py={1} borderRadius="full">
+                                                    Drop image to replace
+                                                </Text>
+                                            </Flex>
+                                        )}
+                                    </Box>
+                                ) : (
+                                    <Flex
+                                        h="104px"
+                                        direction="column"
+                                        align="center"
+                                        justify="center"
+                                        px={3}
+                                        textAlign="center"
+                                        cursor="pointer"
+                                        onClick={() => uploadFeaturedRef.current?.click()}
+                                    >
+                                        <Text fontSize="xs" fontWeight="700" color={featuredDragOver ? '#155EEF' : '#475467'}>
+                                            {featuredDragOver ? 'Drop image here to upload' : 'Drag & drop featured image here'}
+                                        </Text>
+                                        <Text fontSize="2xs" color="#667085" mt={0.5}>
+                                            or click to browse files
                                         </Text>
                                     </Flex>
-                                    <Input
-                                        size="sm"
-                                        borderRadius="xl"
-                                        value={form.meta_title}
-                                        onChange={(e) => updateField('meta_title', e.target.value)}
-                                        placeholder="Recommended 50–60 chars"
-                                    />
-                                </Box>
+                                )}
+                            </Box>
+                            <HStack gap={1.5} flexWrap="wrap" mb={3}>
+                                <Button size="xs" bg="#EFF6FF" color="#155EEF" borderRadius="lg" onClick={() => setMediaPickerTarget('featured')}>
+                                    Media Vault
+                                </Button>
+                                <Button size="xs" variant="outline" borderRadius="lg" onClick={() => uploadFeaturedRef.current?.click()}>
+                                    {form.featured_image ? 'Replace Image' : 'Upload New'}
+                                </Button>
+                                {form.featured_image && (
+                                    <Button size="xs" variant="ghost" color="#F04438" onClick={() => updateField('featured_image', '')}>
+                                        Remove
+                                    </Button>
+                                )}
+                            </HStack>
 
-                                <Box>
-                                    <Flex justify="space-between" mb={1}>
-                                        <Text fontSize="xs" fontWeight="700" color="#344054">Meta Description</Text>
-                                        <Text fontSize="2xs" color={form.meta_description.length > 160 ? '#F79009' : '#667085'}>
-                                            {form.meta_description.length}/160
-                                        </Text>
-                                    </Flex>
-                                    <Textarea
-                                        size="sm"
-                                        rows={3}
-                                        borderRadius="xl"
-                                        value={form.meta_description}
-                                        onChange={(e) => updateField('meta_description', e.target.value)}
-                                        placeholder="Concise summary for search snippets..."
-                                    />
-                                </Box>
-
-                                <Box>
-                                    <Text fontSize="xs" fontWeight="700" color="#344054" mb={1}>Focus Keyword</Text>
-                                    <Input
-                                        size="sm"
-                                        borderRadius="xl"
-                                        value={form.focus_keyword}
-                                        onChange={(e) => updateField('focus_keyword', e.target.value)}
-                                        placeholder="e.g. cross-border payments"
-                                    />
-                                    {kw && (
-                                        <HStack gap={2} mt={1.5} flexWrap="wrap">
-                                            <Badge fontSize="10px" colorPalette={kwInTitle ? 'green' : 'gray'}>
-                                                {kwInTitle ? '✓ In Title' : 'Missing in Title'}
-                                            </Badge>
-                                            <Badge fontSize="10px" colorPalette={kwInDesc ? 'green' : 'gray'}>
-                                                {kwInDesc ? '✓ In Meta Desc' : 'Not in Meta Desc'}
-                                            </Badge>
-                                            <Badge fontSize="10px" colorPalette={kwInBody ? 'green' : 'gray'}>
-                                                {kwInBody ? '✓ In Content' : 'Not in Content'}
-                                            </Badge>
-                                        </HStack>
-                                    )}
-                                </Box>
-
-                                <Box>
-                                    <Text fontSize="xs" fontWeight="700" color="#344054" mb={1}>Canonical URL (Optional)</Text>
-                                    <Input
-                                        size="sm"
-                                        borderRadius="xl"
-                                        value={form.canonical_url}
-                                        onChange={(e) => updateField('canonical_url', e.target.value)}
-                                        placeholder={`https://migratepay.com/blog/${form.slug || 'article'}`}
-                                    />
-                                </Box>
-
-                                {/* Robots */}
-                                <SimpleGrid columns={2} gap={2}>
-                                    <Flex align="center" justify="space-between" p={2} bg="#F8FAFC" borderRadius="lg">
-                                        <Text fontSize="2xs" fontWeight="700">Index</Text>
-                                        <input type="checkbox" checked={form.robots_index} onChange={(e) => updateField('robots_index', e.target.checked)} />
-                                    </Flex>
-                                    <Flex align="center" justify="space-between" p={2} bg="#F8FAFC" borderRadius="lg">
-                                        <Text fontSize="2xs" fontWeight="700">Follow</Text>
-                                        <input type="checkbox" checked={form.robots_follow} onChange={(e) => updateField('robots_follow', e.target.checked)} />
-                                    </Flex>
-                                </SimpleGrid>
-
-                                {/* Google SERP Live Preview */}
-                                <Box p={3} borderRadius="xl" bg="#F8FAFC" borderWidth="1px" borderColor="#E5EAF2">
-                                    <Text fontSize="10px" fontWeight="800" color="#667085" textTransform="uppercase" mb={1}>
-                                        Search Result Preview
-                                    </Text>
-                                    <Text fontSize="xs" fontWeight="700" color="#1A0DAB" truncate>
-                                        {seoTitle} | MigratePay
-                                    </Text>
-                                    <Text fontSize="10px" color="#006621" truncate>
-                                        {form.canonical_url || `${window.location.origin}/blog/${form.slug || 'post-slug'}`}
-                                    </Text>
-                                    <Text fontSize="11px" color="#545454" mt={0.5} lineHeight="1.35">
-                                        {seoDesc.slice(0, 155)}
-                                    </Text>
-                                </Box>
-
-                                {/* Open Graph */}
-                                <Box pt={2} borderTopWidth="1px" borderColor="#F2F4F7">
-                                    <Text fontSize="xs" fontWeight="800" color="#101828" mb={2}>
-                                        Open Graph / Social Sharing
-                                    </Text>
-                                    <VStack align="stretch" gap={2}>
-                                        <Input
-                                            size="xs"
-                                            borderRadius="lg"
-                                            placeholder="OG Title (defaults to Meta Title)"
-                                            value={form.og_title}
-                                            onChange={(e) => updateField('og_title', e.target.value)}
-                                        />
-                                        <Textarea
-                                            size="xs"
-                                            rows={2}
-                                            borderRadius="lg"
-                                            placeholder="OG Description"
-                                            value={form.og_description}
-                                            onChange={(e) => updateField('og_description', e.target.value)}
-                                        />
-                                        <HStack gap={1.5}>
-                                            <Input
-                                                size="xs"
-                                                borderRadius="lg"
-                                                placeholder="OG Image URL"
-                                                value={form.og_image}
-                                                onChange={(e) => updateField('og_image', e.target.value)}
-                                            />
-                                            <Button size="xs" bg="#EFF6FF" color="#155EEF" onClick={() => setMediaPickerTarget('og')}>
-                                                Vault
-                                            </Button>
-                                        </HStack>
-                                    </VStack>
-                                </Box>
-                            </VStack>
+                            <Text fontSize="2xs" fontWeight="700" color="#344054" mb={1}>
+                                Featured Image Alt Text (Accessibility)
+                            </Text>
+                            <Input
+                                size="xs"
+                                borderRadius="lg"
+                                value={form.featured_image_alt}
+                                onChange={(e) => updateField('featured_image_alt', e.target.value)}
+                                placeholder="Describe the image for screen readers..."
+                            />
                         </Box>
                     </VStack>
                 )}
             </Grid>
+
+            {/* SECTION C — Full-Width Excerpt / Summary Below Two-Column Content */}
+            {!fullscreen && (
+                <Box bg="white" borderRadius="2xl" borderWidth="1px" borderColor="#E5EAF2" p={4}>
+                    <Flex justify="space-between" mb={1.5}>
+                        <Text fontSize="sm" fontWeight="800" color="#101828">Excerpt / Summary</Text>
+                        <Text fontSize="2xs" color="#667085">{form.excerpt.length}/300</Text>
+                    </Flex>
+                    <Textarea
+                        size="sm"
+                        rows={3}
+                        borderRadius="xl"
+                        value={form.excerpt}
+                        onChange={(e) => updateField('excerpt', e.target.value)}
+                        placeholder="Short summary displayed on cards and meta fallbacks..."
+                    />
+                </Box>
+            )}
+
+            {/* SECTION D — Full-Width SEO & Social Metadata Directly Underneath Excerpt */}
+            {!fullscreen && (
+                <Box bg="white" borderRadius="2xl" borderWidth="1px" borderColor="#E5EAF2" p={{ base: 4, md: 5 }}>
+                    <Text fontSize="sm" fontWeight="800" color="#101828" mb={3.5}>
+                        SEO & Social Metadata
+                    </Text>
+                    <SimpleGrid columns={{ base: 1, lg: 2 }} gap={5} alignItems="start">
+                        <VStack align="stretch" gap={3}>
+                            <Box>
+                                <Flex justify="space-between" mb={1}>
+                                    <Text fontSize="xs" fontWeight="700" color="#344054">Meta Title</Text>
+                                    <Text fontSize="2xs" color={seoTitle.length > 65 ? '#F79009' : '#667085'}>
+                                        {form.meta_title.length}/60
+                                    </Text>
+                                </Flex>
+                                <Input
+                                    size="sm"
+                                    borderRadius="xl"
+                                    value={form.meta_title}
+                                    onChange={(e) => updateField('meta_title', e.target.value)}
+                                    placeholder="Recommended 50–60 chars"
+                                />
+                            </Box>
+
+                            <Box>
+                                <Flex justify="space-between" mb={1}>
+                                    <Text fontSize="xs" fontWeight="700" color="#344054">Meta Description</Text>
+                                    <Text fontSize="2xs" color={form.meta_description.length > 160 ? '#F79009' : '#667085'}>
+                                        {form.meta_description.length}/160
+                                    </Text>
+                                </Flex>
+                                <Textarea
+                                    size="sm"
+                                    rows={3}
+                                    borderRadius="xl"
+                                    value={form.meta_description}
+                                    onChange={(e) => updateField('meta_description', e.target.value)}
+                                    placeholder="Concise summary for search snippets..."
+                                />
+                            </Box>
+
+                            <Box>
+                                <Text fontSize="xs" fontWeight="700" color="#344054" mb={1}>Focus Keyword</Text>
+                                <Input
+                                    size="sm"
+                                    borderRadius="xl"
+                                    value={form.focus_keyword}
+                                    onChange={(e) => updateField('focus_keyword', e.target.value)}
+                                    placeholder="e.g. cross-border payments"
+                                />
+                                {kw && (
+                                    <HStack gap={2} mt={1.5} flexWrap="wrap">
+                                        <Badge fontSize="10px" colorPalette={kwInTitle ? 'green' : 'gray'}>
+                                            {kwInTitle ? '✓ In Title' : 'Missing in Title'}
+                                        </Badge>
+                                        <Badge fontSize="10px" colorPalette={kwInDesc ? 'green' : 'gray'}>
+                                            {kwInDesc ? '✓ In Meta Desc' : 'Not in Meta Desc'}
+                                        </Badge>
+                                        <Badge fontSize="10px" colorPalette={kwInBody ? 'green' : 'gray'}>
+                                            {kwInBody ? '✓ In Content' : 'Not in Content'}
+                                        </Badge>
+                                    </HStack>
+                                )}
+                            </Box>
+
+                            <Box>
+                                <Text fontSize="xs" fontWeight="700" color="#344054" mb={1}>Canonical URL (Optional)</Text>
+                                <Input
+                                    size="sm"
+                                    borderRadius="xl"
+                                    value={form.canonical_url}
+                                    onChange={(e) => updateField('canonical_url', e.target.value)}
+                                    placeholder={`https://migratepay.com/blog/${form.slug || 'article'}`}
+                                />
+                            </Box>
+
+                            {/* Robots */}
+                            <SimpleGrid columns={2} gap={2}>
+                                <Flex align="center" justify="space-between" p={2} bg="#F8FAFC" borderRadius="lg">
+                                    <Text fontSize="2xs" fontWeight="700">Index</Text>
+                                    <input type="checkbox" checked={form.robots_index} onChange={(e) => updateField('robots_index', e.target.checked)} />
+                                </Flex>
+                                <Flex align="center" justify="space-between" p={2} bg="#F8FAFC" borderRadius="lg">
+                                    <Text fontSize="2xs" fontWeight="700">Follow</Text>
+                                    <input type="checkbox" checked={form.robots_follow} onChange={(e) => updateField('robots_follow', e.target.checked)} />
+                                </Flex>
+                            </SimpleGrid>
+                        </VStack>
+
+                        <VStack align="stretch" gap={4}>
+                            {/* Google SERP Live Preview */}
+                            <Box p={3.5} borderRadius="xl" bg="#F8FAFC" borderWidth="1px" borderColor="#E5EAF2">
+                                <Text fontSize="10px" fontWeight="800" color="#667085" textTransform="uppercase" mb={1}>
+                                    Search Result Preview
+                                </Text>
+                                <Text fontSize="xs" fontWeight="700" color="#1A0DAB" truncate>
+                                    {seoTitle} | MigratePay
+                                </Text>
+                                <Text fontSize="10px" color="#006621" truncate>
+                                    {form.canonical_url || `${window.location.origin}/blog/${form.slug || 'post-slug'}`}
+                                </Text>
+                                <Text fontSize="11px" color="#545454" mt={0.5} lineHeight="1.35">
+                                    {seoDesc.slice(0, 155)}
+                                </Text>
+                            </Box>
+
+                            {/* Open Graph */}
+                            <Box pt={3} borderTopWidth="1px" borderColor="#F2F4F7">
+                                <Text fontSize="xs" fontWeight="800" color="#101828" mb={2}>
+                                    Open Graph / Social Sharing
+                                </Text>
+                                <VStack align="stretch" gap={2.5}>
+                                    <Input
+                                        size="xs"
+                                        borderRadius="lg"
+                                        placeholder="OG Title (defaults to Meta Title)"
+                                        value={form.og_title}
+                                        onChange={(e) => updateField('og_title', e.target.value)}
+                                    />
+                                    <Textarea
+                                        size="xs"
+                                        rows={2}
+                                        borderRadius="lg"
+                                        placeholder="OG Description"
+                                        value={form.og_description}
+                                        onChange={(e) => updateField('og_description', e.target.value)}
+                                    />
+                                    <HStack gap={1.5}>
+                                        <Input
+                                            size="xs"
+                                            borderRadius="lg"
+                                            placeholder="OG Image URL"
+                                            value={form.og_image}
+                                            onChange={(e) => updateField('og_image', e.target.value)}
+                                        />
+                                        <Button size="xs" bg="#EFF6FF" color="#155EEF" onClick={() => setMediaPickerTarget('og')}>
+                                            Vault
+                                        </Button>
+                                    </HStack>
+                                </VStack>
+                            </Box>
+                        </VStack>
+                    </SimpleGrid>
+                </Box>
+            )}
 
             {/* Media Vault Picker Modal */}
             <MediaPickerModal
