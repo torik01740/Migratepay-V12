@@ -286,32 +286,31 @@
 
     <script>
         document.addEventListener('DOMContentLoaded', () => {
-            const rawMenus = localStorage.getItem('migratepay_menus');
+            const dbMenus = @json(\App\Http\Controllers\Admin\AdminNavigationMenuController::resolvePublicMenus());
+            const normalizeNode = (item) => ({
+                id: item.id,
+                label: item.label,
+                href: item.url || item.href || '/',
+                target: item.target || '_self',
+                visible: item.is_visible !== false && item.visible !== false,
+                children: Array.isArray(item.children) ? item.children.map(normalizeNode).filter(c => c.visible) : [],
+            });
+
             let headerItems = [];
-            
-            if (rawMenus) {
-                try {
-                    const menus = JSON.parse(rawMenus);
-                    const headerMenuObj = menus.find(m => m.name.toLowerCase().includes('header')) || menus[0];
-                    if (headerMenuObj && headerMenuObj.items) {
-                        headerItems = headerMenuObj.items.filter(i => i.visible);
-                    }
-                } catch(e) {}
+            if (dbMenus && dbMenus.header && Array.isArray(dbMenus.header.items) && dbMenus.header.items.length > 0) {
+                headerItems = dbMenus.header.items.map(normalizeNode).filter(i => i.visible);
             }
-            
+
             if (headerItems.length === 0) {
                 headerItems = [
-                    { id: 'm1', label: 'HOME', href: '/', visible: true },
-                    { id: 'm2', label: 'GET TO KNOW US', href: '#', visible: true, children: [
-                        { id: 'c1', label: 'About Us', href: '/about', visible: true },
-                        { id: 'c2', label: 'Our Story', href: '/about#story', visible: true }
+                    { id: 'm1', label: 'HOME', href: '/', visible: true, children: [] },
+                    { id: 'm2', label: 'ABOUT US', href: '/about', visible: true, children: [
+                        { id: 'c1', label: 'About Us', href: '/about', visible: true, children: [] },
+                        { id: 'c2', label: 'Our Story', href: '/about#story', visible: true, children: [] }
                     ]},
-                    { id: 'm3', label: 'BLOG', href: '/blog', visible: true },
-                    { id: 'm4', label: 'OUR PARTNERS', href: '/our-teams', visible: true },
-                    { id: 'm5', label: 'LEGACY', href: '#', visible: true, children: [
-                        { id: 'c3', label: 'Our Legacy', href: '/legacy', visible: true },
-                        { id: 'c4', label: 'History', href: '/history', visible: true }
-                    ]}
+                    { id: 'm3', label: 'BLOG', href: '/blog', visible: true, children: [] },
+                    { id: 'm4', label: 'OUR PARTNERS', href: '/our-teams', visible: true, children: [] },
+                    { id: 'm5', label: 'CONTACT', href: '/contact', visible: true, children: [] }
                 ];
             }
 
@@ -319,59 +318,78 @@
             const loginBtn = navContainer.querySelector('.btn-login-header');
             const mobileNavInner = document.getElementById('mobile-nav-inner');
             
-            // Stagger animation for desktop load
             const staggerDelay = 100;
             let currentDelay = 100;
 
             const renderDesktopNode = (item, depth = 0) => {
-                if(item.children && item.children.length > 0) {
-                    const childHtml = item.children.filter(c=>c.visible).map(c => renderDesktopNode(c, depth + 1).outerHTML).join('');
-                    
+                if (item.children && item.children.length > 0) {
+                    const childHtml = item.children.filter(c => c.visible).map(c => renderDesktopNode(c, depth + 1).outerHTML).join('');
                     const dropdown = document.createElement('div');
                     dropdown.className = 'nav-item dropdown';
-                    
+
                     if (depth === 0) {
                         dropdown.style.animation = `slideDownBadge 0.6s forwards ${currentDelay}ms`;
                         dropdown.style.opacity = '0';
                         currentDelay += staggerDelay;
                     }
-                    
-                    dropdown.innerHTML = `
-                        <span style="display:flex; align-items:center;">
-                            ${item.label}
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="width:14px; height:14px; margin-left:6px;"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                        </span>
-                        <div class="dropdown-menu">
-                            ${childHtml}
-                        </div>
-                    `;
-                    return dropdown;
-                } else {
-                    const a = document.createElement('a');
-                    a.href = item.href;
-                    if (depth === 0) {
-                        a.className = 'nav-item';
-                        a.textContent = item.label;
-                        a.style.animation = `slideDownBadge 0.6s forwards ${currentDelay}ms`;
-                        a.style.opacity = '0';
-                        currentDelay += staggerDelay;
-                    } else {
-                        a.className = 'dropdown-link';
-                        a.textContent = item.label;
+
+                    const labelSpan = document.createElement('a');
+                    labelSpan.href = item.href || '#';
+                    if (item.target === '_blank') {
+                        labelSpan.target = '_blank';
+                        labelSpan.rel = 'noopener noreferrer';
                     }
-                    return a;
+                    labelSpan.style.cssText = 'display:flex; align-items:center; color:inherit;';
+                    labelSpan.textContent = item.label;
+                    labelSpan.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="width:14px; height:14px; margin-left:6px;"><polyline points="6 9 12 15 18 9"></polyline></svg>');
+
+                    const menuDiv = document.createElement('div');
+                    menuDiv.className = 'dropdown-menu';
+                    menuDiv.innerHTML = childHtml;
+
+                    dropdown.appendChild(labelSpan);
+                    dropdown.appendChild(menuDiv);
+                    return dropdown;
                 }
-            };
-            
-            const renderMobileNode = (item) => {
+
                 const a = document.createElement('a');
                 a.href = item.href;
-                a.textContent = item.label;
-                a.style.fontSize = '24px';
-                a.style.fontWeight = '900';
-                a.style.color = '#0f172a';
-                a.style.textDecoration = 'none';
+                if (item.target === '_blank') {
+                    a.target = '_blank';
+                    a.rel = 'noopener noreferrer';
+                }
+                if (depth === 0) {
+                    a.className = 'nav-item';
+                    a.textContent = item.label;
+                    a.style.animation = `slideDownBadge 0.6s forwards ${currentDelay}ms`;
+                    a.style.opacity = '0';
+                    currentDelay += staggerDelay;
+                } else {
+                    a.className = 'dropdown-link';
+                    a.textContent = item.label;
+                }
                 return a;
+            };
+
+            const renderMobileNode = (item, depth = 0) => {
+                const wrap = document.createElement('div');
+                wrap.style.cssText = 'display:flex; flex-direction:column; align-items:center; gap:8px;';
+                const a = document.createElement('a');
+                a.href = item.href;
+                if (item.target === '_blank') {
+                    a.target = '_blank';
+                    a.rel = 'noopener noreferrer';
+                }
+                a.textContent = item.label;
+                a.style.fontSize = depth === 0 ? '20px' : '15px';
+                a.style.fontWeight = depth === 0 ? '800' : '600';
+                a.style.color = depth === 0 ? '#0f172a' : '#475569';
+                a.style.textDecoration = 'none';
+                wrap.appendChild(a);
+                if (item.children && item.children.length > 0) {
+                    item.children.forEach(child => wrap.appendChild(renderMobileNode(child, depth + 1)));
+                }
+                return wrap;
             };
 
             // Build Desktop Nav

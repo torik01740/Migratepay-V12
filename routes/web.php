@@ -1,6 +1,9 @@
 <?php
 
 use App\Http\Controllers\Admin\AdminFinancialController;
+use App\Http\Controllers\Admin\AdminDisputeController;
+use App\Http\Controllers\Admin\AdminNavigationMenuController;
+use App\Http\Controllers\Admin\AdminStaffController;
 use App\Http\Controllers\Admin\AiAdminController;
 use App\Http\Controllers\Admin\AnalyticsController;
 use App\Http\Controllers\Admin\BannerController;
@@ -82,7 +85,9 @@ Route::get('/faitor/{any?}', function () {
         return redirect('/auth?role=admin');
     }
     $user = auth()->user();
-    return view('admin', ['authUser' => $user]);
+    $authUser = $user->toArray();
+    $authUser['effective_access'] = \App\Services\StaffAccessService::getEffectiveAccess($user);
+    return view('admin', ['authUser' => $authUser]);
 })->where('any', '.*')->name('admin.dashboard');
 
 
@@ -112,6 +117,10 @@ Route::post('/api/public/banners/{banner}/track', [BannerController::class, 'pub
 Route::get('/api/public/cms/{slug}', [CmsBlogController::class, 'publicCms']);
 Route::get('/api/public/blog', [CmsBlogController::class, 'publicBlogIndex']);
 Route::get('/api/public/blog/{slug}', [CmsBlogController::class, 'publicBlogShow']);
+Route::get('/api/public/knowledge-base', [KnowledgeBaseController::class, 'publicIndex']);
+Route::get('/api/public/knowledge-base/{slugOrId}', [KnowledgeBaseController::class, 'publicShow']);
+Route::post('/api/public/knowledge-base/{id}/feedback', [KnowledgeBaseController::class, 'publicFeedback']);
+Route::get('/api/public/navigation-menus', [AdminNavigationMenuController::class, 'publicIndex']);
 
 // Public Profiles
 Route::get('/profiles', [PublicProfileController::class, 'index'])->name('profiles.index');
@@ -210,6 +219,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/api/deals/{id}/approve-extension', [DealController::class, 'approveExtension']);
     Route::post('/api/deals/{id}/report', [DealController::class, 'reportIssue']);
     Route::get('/api/deals/{id}/reports', [DealController::class, 'getReports']);
+    Route::get('/api/deals/{id}/disputes', [DealController::class, 'getReports']);
+    Route::post('/api/deals/{id}/disputes/{reportId}/reply', [DealController::class, 'replyDispute']);
     Route::post('/api/deals/{id}/custom-service', [DealController::class, 'requestCustomService']);
 
     // Deal Reviews
@@ -237,6 +248,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/api/support/tickets', [SupportTicketController::class, 'store']);
     Route::post('/api/support-tickets/{id}/reply', [SupportTicketController::class, 'reply']);
     Route::post('/api/support/tickets/{id}/reply', [SupportTicketController::class, 'reply']);
+    Route::post('/api/support-tickets/{id}/read', [SupportTicketController::class, 'markRead']);
     Route::post('/api/support-tickets/sync', [SupportTicketController::class, 'sync']);
 
     // Private File Access (Policy Gated)
@@ -294,6 +306,18 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::get('/projects/{id}', [DealController::class, 'adminProjectShow']);
         Route::post('/projects/{id}/intervene', [DealController::class, 'adminProjectIntervene']);
 
+        // Disputes & Deals Management + Individual Dispute Workspace
+        Route::prefix('disputes')->group(function () {
+            Route::get('/', [AdminDisputeController::class, 'index']);
+            Route::get('/{id}', [AdminDisputeController::class, 'show']);
+            Route::post('/{id}/message', [AdminDisputeController::class, 'postMessage']);
+            Route::post('/{id}/status', [AdminDisputeController::class, 'updateStatus']);
+            Route::post('/{id}/assign', [AdminDisputeController::class, 'assignStaff']);
+            Route::post('/{id}/priority', [AdminDisputeController::class, 'updatePriority']);
+            Route::post('/{id}/request-evidence', [AdminDisputeController::class, 'requestEvidence']);
+            Route::post('/{id}/resolve', [AdminDisputeController::class, 'resolveFinancial']);
+        });
+
         // Withdrawals
         Route::get('/withdrawals', [WithdrawalController::class, 'adminIndex']);
         Route::get('/withdrawals/{id}', [WithdrawalController::class, 'adminShow']);
@@ -339,8 +363,14 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::post('/broadcasts/{id}/cancel', [BroadcastController::class, 'cancel']);
         Route::post('/broadcasts/{id}/retry', [BroadcastController::class, 'retry']);
 
-        // Support Tickets
+        // Support Tickets Queue & Workspace
+        Route::get('/support-tickets', [SupportTicketController::class, 'adminQueue']);
+        Route::post('/support-tickets', [SupportTicketController::class, 'store']);
         Route::post('/support-tickets/{id}/reply', [SupportTicketController::class, 'reply']);
+        Route::post('/support-tickets/{id}/status', [SupportTicketController::class, 'updateStatus']);
+        Route::post('/support-tickets/{id}/assign', [SupportTicketController::class, 'assign']);
+        Route::post('/support-tickets/{id}/priority', [SupportTicketController::class, 'updatePriority']);
+        Route::post('/support-tickets/{id}/read', [SupportTicketController::class, 'markRead']);
         Route::post('/support-tickets/{id}/close', [SupportTicketController::class, 'close']);
 
         // AI Settings, Chat History & Knowledge Base
@@ -351,6 +381,9 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::post('/knowledge-base', [KnowledgeBaseController::class, 'store']);
         Route::put('/knowledge-base/{id}', [KnowledgeBaseController::class, 'update']);
         Route::delete('/knowledge-base/{id}', [KnowledgeBaseController::class, 'destroy']);
+        Route::post('/knowledge-base/categories', [KnowledgeBaseController::class, 'storeCategory']);
+        Route::put('/knowledge-base/categories/{id}', [KnowledgeBaseController::class, 'updateCategory']);
+        Route::delete('/knowledge-base/categories/{id}', [KnowledgeBaseController::class, 'destroyCategory']);
 
         // Analytics & Master Ledger Control Center
         Route::get('/reports/ledger', [AnalyticsController::class, 'getLedger']);
@@ -415,6 +448,30 @@ Route::middleware(['auth', 'admin'])->group(function () {
         // Security Governance & Policies
         Route::get('/security/policies', [SecurityPolicyController::class, 'getPolicies']);
         Route::post('/security/policies', [SecurityPolicyController::class, 'updatePolicies']);
+
+        // Staff Privileges, Role Hierarchy, Sessions & Activity Audit
+        Route::prefix('staff')->group(function () {
+            Route::get('/', [AdminStaffController::class, 'index']);
+            Route::post('/', [AdminStaffController::class, 'store']);
+            Route::get('/activity-logs', [AdminStaffController::class, 'activityLogs']);
+            Route::get('/{id}', [AdminStaffController::class, 'show'])->whereNumber('id');
+            Route::put('/{id}', [AdminStaffController::class, 'update'])->whereNumber('id');
+            Route::post('/{id}/status', [AdminStaffController::class, 'toggleStatus'])->whereNumber('id');
+            Route::get('/{id}/sessions', [AdminStaffController::class, 'sessions'])->whereNumber('id');
+            Route::post('/{id}/sessions/{sessionId}/revoke', [AdminStaffController::class, 'revokeSession'])->whereNumber(['id', 'sessionId']);
+            Route::post('/{id}/logout-all', [AdminStaffController::class, 'logoutAllDevices'])->whereNumber('id');
+        });
+
+        // Navigation Menu Builder & Display Locations
+        Route::prefix('menus')->group(function () {
+            Route::get('/', [AdminNavigationMenuController::class, 'index']);
+            Route::post('/', [AdminNavigationMenuController::class, 'store']);
+            Route::get('/{id}', [AdminNavigationMenuController::class, 'show'])->whereNumber('id');
+            Route::put('/{id}', [AdminNavigationMenuController::class, 'updateStructure'])->whereNumber('id');
+            Route::post('/{id}/publish', [AdminNavigationMenuController::class, 'publish'])->whereNumber('id');
+            Route::post('/{id}/duplicate', [AdminNavigationMenuController::class, 'duplicate'])->whereNumber('id');
+            Route::delete('/{id}', [AdminNavigationMenuController::class, 'destroy'])->whereNumber('id');
+        });
 
         // Connect Communication Oversight & Audit Logs
         Route::prefix('connect')->group(function () {

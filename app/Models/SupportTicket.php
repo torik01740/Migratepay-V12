@@ -17,17 +17,24 @@ class SupportTicket extends Model
         'guest_email',
         'ticket_number',
         'subject',
+        'category',
         'priority',
         'status',
         'closed_at',
         'closed_by',
+        'assigned_to',
         'source',
+        'last_reply_at',
+        'last_replied_by',
+        'first_admin_reply_at',
     ];
 
     protected function casts(): array
     {
         return [
-            'closed_at' => 'datetime',
+            'closed_at'            => 'datetime',
+            'last_reply_at'        => 'datetime',
+            'first_admin_reply_at' => 'datetime',
         ];
     }
 
@@ -41,8 +48,18 @@ class SupportTicket extends Model
         return $this->belongsTo(User::class, 'closed_by');
     }
 
+    public function assignedAgent(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_to');
+    }
+
     public function messages(): HasMany
     {
-        return $this->hasMany(SupportTicketMessage::class);
+        return $this->hasMany(SupportTicketMessage::class)->orderBy('created_at', 'asc');
+    }
+
+    public function logs(): HasMany
+    {
+        return $this->hasMany(SupportTicketLog::class)->orderBy('created_at', 'desc');
     }
 }

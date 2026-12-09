@@ -17,8 +17,20 @@ export const dealsApi = {
         api.post(`/api/deals/${id}/extension`, { days, reason }).then((res) => res.data),
     approveExtension: (id) =>
         api.post(`/api/deals/${id}/approve-extension`).then((res) => res.data),
-    reportDispute: (id, reason, description) =>
-        api.post(`/api/deals/${id}/report`, { reason, description }).then((res) => res.data),
+    reportDispute: (id, reason, description, extra = null) => {
+        if (reason instanceof FormData) {
+            return api.post(`/api/deals/${id}/report`, reason, {
+                headers: { 'Content-Type': 'multipart/form-data' },
+            }).then((res) => res.data);
+        }
+        return api.post(`/api/deals/${id}/report`, { reason, description, ...(extra || {}) }).then((res) => res.data);
+    },
+    getDisputes: (dealId) =>
+        api.get(`/api/deals/${dealId}/disputes`).then((res) => res.data),
+    replyDispute: (dealId, reportId, formData) =>
+        api.post(`/api/deals/${dealId}/disputes/${reportId}/reply`, formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+        }).then((res) => res.data),
     sendMessage: (id, text) =>
         api.post(`/api/deals/${id}/message`, { text }).then((res) => res.data),
     submitReview: (id, rating, comment, breakdown = {}) =>
@@ -83,6 +95,15 @@ export const supportDeskApi = {
         api.post(`/api/support-tickets/${id}/reply`, formData, {
             headers: { 'Content-Type': 'multipart/form-data' },
         }).then((res) => res.data),
+    markTicketRead: (id) =>
+        api.post(`/api/support-tickets/${id}/read`).then((res) => res.data),
+};
+
+export const knowledgeBaseApi = {
+    list: (params = {}) => api.get('/api/public/knowledge-base', { params }).then((res) => res.data),
+    getArticle: (slugOrId) => api.get(`/api/public/knowledge-base/${encodeURIComponent(slugOrId)}`).then((res) => res.data),
+    voteFeedback: (id, isHelpful, voterToken = '') =>
+        api.post(`/api/public/knowledge-base/${id}/feedback`, { is_helpful: isHelpful, voter_token: voterToken || undefined }).then((res) => res.data),
 };
 
 export const dashboardApi = {
@@ -105,6 +126,7 @@ export default {
     financeApi,
     userProfileApi,
     supportDeskApi,
+    knowledgeBaseApi,
     mfaApi,
 };
 

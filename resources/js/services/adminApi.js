@@ -145,7 +145,7 @@ export const adminApi = {
         return response.data;
     },
 
-    // 5. Reports & Dispute Resolution
+    // 5. Disputes & Deals Management + Individual Dispute Workspace
     async getReports(status = '') {
         const response = await api.get('/api/admin/reports', {
             params: status ? { status } : {},
@@ -154,6 +154,45 @@ export const adminApi = {
     },
     async resolveReport(reportId, resolutionNote) {
         const response = await api.post(`/api/admin/reports/${reportId}/resolve`, {
+            resolution_note: resolutionNote,
+        });
+        return response.data;
+    },
+    async getDisputes(params = {}) {
+        const response = await api.get('/api/admin/disputes', { params });
+        return response.data;
+    },
+    async getDisputeWorkspace(id, by = 'report') {
+        const response = await api.get(`/api/admin/disputes/${id}`, {
+            params: by === 'deal' ? { by: 'deal' } : {},
+        });
+        return response.data;
+    },
+    async postDisputeMessage(reportId, formData) {
+        const response = await api.post(`/api/admin/disputes/${reportId}/message`, formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        return response.data;
+    },
+    async updateDisputeStatus(reportId, status, note = '') {
+        const response = await api.post(`/api/admin/disputes/${reportId}/status`, { status, note });
+        return response.data;
+    },
+    async assignDisputeStaff(reportId, assignedTo = null) {
+        const response = await api.post(`/api/admin/disputes/${reportId}/assign`, { assigned_to: assignedTo });
+        return response.data;
+    },
+    async updateDisputePriority(reportId, priority) {
+        const response = await api.post(`/api/admin/disputes/${reportId}/priority`, { priority });
+        return response.data;
+    },
+    async requestDisputeEvidence(reportId, target, message) {
+        const response = await api.post(`/api/admin/disputes/${reportId}/request-evidence`, { target, message });
+        return response.data;
+    },
+    async resolveDisputeFinancial(reportId, decision, resolutionNote) {
+        const response = await api.post(`/api/admin/disputes/${reportId}/resolve`, {
+            decision,
             resolution_note: resolutionNote,
         });
         return response.data;
@@ -251,8 +290,36 @@ export const adminApi = {
         const response = await api.get('/api/support-tickets');
         return response.data;
     },
+    async getSupportQueue(params = {}) {
+        const response = await api.get('/api/admin/support-tickets', { params });
+        return response.data;
+    },
+    async createAdminTicket(formData) {
+        const response = await api.post('/api/admin/support-tickets', formData, {
+            headers: formData instanceof FormData ? { 'Content-Type': 'multipart/form-data' } : undefined,
+        });
+        return response.data;
+    },
     async replyTicket(ticketId, formData) {
-        const response = await api.post(`/api/admin/support-tickets/${ticketId}/reply`, formData);
+        const response = await api.post(`/api/admin/support-tickets/${ticketId}/reply`, formData, {
+            headers: formData instanceof FormData ? { 'Content-Type': 'multipart/form-data' } : undefined,
+        });
+        return response.data;
+    },
+    async updateTicketStatus(ticketId, status, note = '') {
+        const response = await api.post(`/api/admin/support-tickets/${ticketId}/status`, { status, note });
+        return response.data;
+    },
+    async assignTicket(ticketId, assignedTo = null) {
+        const response = await api.post(`/api/admin/support-tickets/${ticketId}/assign`, { assigned_to: assignedTo });
+        return response.data;
+    },
+    async updateTicketPriority(ticketId, priority) {
+        const response = await api.post(`/api/admin/support-tickets/${ticketId}/priority`, { priority });
+        return response.data;
+    },
+    async markTicketRead(ticketId) {
+        const response = await api.post(`/api/admin/support-tickets/${ticketId}/read`);
         return response.data;
     },
     async closeTicket(ticketId) {
@@ -508,8 +575,8 @@ export const adminApi = {
         const response = await api.get('/api/admin/ai-chat-history');
         return response.data;
     },
-    async getKnowledgeBase() {
-        const response = await api.get('/api/admin/knowledge-base');
+    async getKnowledgeBase(params = {}) {
+        const response = await api.get('/api/admin/knowledge-base', { params });
         return response.data;
     },
     async saveKnowledgeBase(payload, id = null) {
@@ -522,6 +589,20 @@ export const adminApi = {
     },
     async deleteKnowledgeBase(id) {
         const response = await api.delete(`/api/admin/knowledge-base/${id}`);
+        return response.data;
+    },
+    async createKbCategory(payload) {
+        const response = await api.post('/api/admin/knowledge-base/categories', payload);
+        return response.data;
+    },
+    async updateKbCategory(id, payload) {
+        const response = await api.put(`/api/admin/knowledge-base/categories/${id}`, payload);
+        return response.data;
+    },
+    async deleteKbCategory(id, reassignTo = null) {
+        const response = await api.delete(`/api/admin/knowledge-base/categories/${id}`, {
+            data: reassignTo ? { reassign_to: reassignTo } : undefined,
+        });
         return response.data;
     },
 
@@ -578,6 +659,70 @@ export const adminApi = {
     },
     async getConnectAuditLogs(params = {}) {
         const response = await api.get('/api/admin/connect/audit-logs', { params });
+        return response.data;
+    },
+
+    // 19. Staff Privileges, Role Hierarchy, Sessions & Activity Audit
+    async getStaffDirectory(params = {}) {
+        const response = await api.get('/api/admin/staff', { params });
+        return response.data;
+    },
+    async getStaffMember(id) {
+        const response = await api.get(`/api/admin/staff/${id}`);
+        return response.data;
+    },
+    async createStaffMember(payload) {
+        const response = await api.post('/api/admin/staff', payload);
+        return response.data;
+    },
+    async updateStaffMember(id, payload) {
+        const response = await api.put(`/api/admin/staff/${id}`, payload);
+        return response.data;
+    },
+    async toggleStaffStatus(id, status) {
+        const response = await api.post(`/api/admin/staff/${id}/status`, { status });
+        return response.data;
+    },
+    async getStaffSessions(id) {
+        const response = await api.get(`/api/admin/staff/${id}/sessions`);
+        return response.data;
+    },
+    async revokeStaffSession(staffId, sessionId) {
+        const response = await api.post(`/api/admin/staff/${staffId}/sessions/${sessionId}/revoke`);
+        return response.data;
+    },
+    async logoutAllStaffDevices(staffId) {
+        const response = await api.post(`/api/admin/staff/${staffId}/logout-all`);
+        return response.data;
+    },
+    async getStaffActivityLogs(params = {}) {
+        const response = await api.get('/api/admin/staff/activity-logs', { params });
+        return response.data;
+    },
+
+    // 20. Navigation Menu Builder
+    async getNavigationMenus() {
+        const response = await api.get('/api/admin/menus');
+        return response.data;
+    },
+    async createNavigationMenu(payload) {
+        const response = await api.post('/api/admin/menus', payload);
+        return response.data;
+    },
+    async saveNavigationMenuStructure(id, payload) {
+        const response = await api.put(`/api/admin/menus/${id}`, payload);
+        return response.data;
+    },
+    async publishNavigationMenu(id) {
+        const response = await api.post(`/api/admin/menus/${id}/publish`);
+        return response.data;
+    },
+    async duplicateNavigationMenu(id) {
+        const response = await api.post(`/api/admin/menus/${id}/duplicate`);
+        return response.data;
+    },
+    async deleteNavigationMenu(id) {
+        const response = await api.delete(`/api/admin/menus/${id}`);
         return response.data;
     },
 };

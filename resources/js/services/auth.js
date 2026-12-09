@@ -26,7 +26,8 @@ export const authService = {
      * Check if given user has admin privileges
      */
     isAdmin(user) {
-        return user?.role === 'admin';
+        const role = String(user?.role || '').toLowerCase();
+        return ['admin', 'superadmin', 'master_controller', 'master-controller'].includes(role);
     },
 
     /**

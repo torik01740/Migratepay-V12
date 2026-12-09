@@ -180,7 +180,6 @@ export const Sidebar = ({
                 { id: 'Deals', label: 'Disputes & Deals', icon: DealsIcon },
                 { id: 'Support', label: 'Support Queue', icon: SupportIcon },
                 { id: 'KnowledgeBase', label: 'Knowledge Base', icon: SupportIcon },
-                { id: 'Reports', label: 'Dispute Reports', icon: ActivityIcon },
                 { id: 'AiLiveChat', label: 'AI Support Assistant', icon: ChatIcon },
             ],
         },
@@ -196,8 +195,26 @@ export const Sidebar = ({
         },
     ];
 
+    const allowedModules = portal === 'admin' && Array.isArray(user?.effective_access?.allowed_modules)
+        ? user.effective_access.allowed_modules
+        : null;
+
+    const filterAdminSection = (section) => {
+        if (!allowedModules) return section;
+        const filteredItems = section.items
+            .map((item) => {
+                if (Array.isArray(item.children) && item.children.length > 0) {
+                    const kids = item.children.filter((c) => allowedModules.includes(c.id));
+                    return kids.length > 0 ? { ...item, children: kids } : null;
+                }
+                return allowedModules.includes(item.id) ? item : null;
+            })
+            .filter(Boolean);
+        return filteredItems.length > 0 ? { ...section, items: filteredItems } : null;
+    };
+
     const navSections = portal === 'admin'
-        ? adminNavSections
+        ? adminNavSections.map(filterAdminSection).filter(Boolean)
         : [{ title: 'Escrow Operations', items: userNavItems }];
 
     const verificationStatus = String(user?.verification_status || 'NOT_VERIFIED').toUpperCase();

@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\AuditLogService;
+use App\Services\StaffAccessService;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -12,13 +13,10 @@ use Symfony\Component\HttpFoundation\Response;
 class AdminMiddleware
 {
     /**
-     * Handle an incoming request.
-     *
-     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
+     * Handle incoming administrative requests with MFA, IP, Session, Role Hierarchy, and Granular Permission guards.
      */
     public function handle(Request $request, Closure $next): Response
     {
-        // 1. Authentication check
         if (!auth()->check()) {
             if ($request->expectsJson() || $request->is('api/*')) {
                 return response()->json([
@@ -29,9 +27,9 @@ class AdminMiddleware
             return redirect()->guest('/login');
         }
 
+        /** @var User $user */
         $user = auth()->user();
 
-        // 2. Staff authorization check
         if (!$user->isStaff()) {
             AuditLogService::log(
                 'rbac.unauthorized_access',
@@ -39,196 +37,201 @@ class AdminMiddleware
                 ['user_id' => $user->id, 'role' => $user->role, 'ip' => $request->ip(), 'path' => $request->path()],
                 'warning'
             );
-
-            if ($request->expectsJson() || $request->is('api/*')) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Unauthorized. Administrative staff access required.',
-                ], 403);
-            }
-            abort(403, 'Unauthorized access.');
+            return $this->forbiddenResponse($request, 'Unauthorized. Administrative staff access required.');
         }
 
-        // 3. IP Whitelist check (if configured in system settings)
+        // Sync active device session & enforce active session validity
+        StaffAccessService::syncActiveSession($user, $request);
+
+        // IP Whitelist enforcement
         $whitelist = SystemSetting::get('security.ip_whitelist');
         if (!empty($whitelist)) {
-            $allowedIps = array_filter(array_map('trim', preg_split('/[,\s]+/', (string)$whitelist)));
+            $allowedIps = array_filter(array_map('trim', preg_split('/[,\s]+/', (string) $whitelist)));
             $clientIp = $request->ip();
 
             if (!empty($allowedIps) && !in_array($clientIp, $allowedIps, true) && !in_array('*', $allowedIps, true)) {
-                AuditLogService::log(
-                    'security.ip_blocked',
-                    "Administrative access blocked from non-whitelisted IP: {$clientIp}",
-                    ['user_id' => $user->id, 'ip' => $clientIp, 'allowed_ips' => $allowedIps],
-                    'warning'
-                );
-
-                if ($request->expectsJson() || $request->is('api/*')) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => 'Unauthorized. Access is restricted from your IP address.',
-                    ], 403);
-                }
-                abort(403, 'Access denied from your IP address.');
+                StaffAccessService::recordActivity($user, 'security.ip_blocked', 'Settings', null, null, null, ['ip' => $clientIp], 'blocked', $request);
+                return $this->forbiddenResponse($request, 'Unauthorized. Access is restricted from your IP address.');
             }
         }
 
-        // 3.5 Administrative MFA Policy Enforcement
-        $userRole = strtolower(str_replace(['_', ' '], '-', (string)$user->role));
-        $enforce2fa = (bool)SystemSetting::get('security.enforce_2fa', false);
+        // Administrative MFA Policy Enforcement
+        $roleKey = StaffAccessService::resolveRoleKey($user);
+        $enforce2fa = (bool) SystemSetting::get('security.enforce_2fa', false);
 
-        if ($enforce2fa && in_array($userRole, ['admin', 'co-admin'], true)) {
-            // Must have enrolled in MFA
+        if ($enforce2fa && in_array($roleKey, ['master_controller', 'admin', 'manager'], true)) {
             if (!$user->hasTwoFactorEnabled()) {
-                AuditLogService::log(
-                    'rbac.mfa_enrollment_required',
-                    "Administrative access blocked: staff {$user->email} ({$user->role}) has not enrolled in mandatory MFA",
-                    ['user_id' => $user->id, 'role' => $user->role, 'path' => $request->path()],
-                    'warning'
-                );
                 if ($request->expectsJson() || $request->is('api/*')) {
                     return response()->json([
                         'success'      => false,
                         'mfa_required' => true,
-                        'message'      => 'Two-factor authentication enrollment is mandatory for administrative accounts. Please activate 2FA in account security settings.',
+                        'message'      => 'Two-factor authentication enrollment is mandatory for administrative accounts.',
                     ], 403);
                 }
                 return redirect('/auth?mfa_setup=required');
             }
 
-            // Must have completed MFA challenge during this session
             if (!session('auth.mfa_verified', false)) {
-                AuditLogService::log(
-                    'rbac.mfa_verification_required',
-                    "Administrative access blocked: staff {$user->email} has not verified MFA challenge in current session",
-                    ['user_id' => $user->id, 'role' => $user->role, 'path' => $request->path()],
-                    'warning'
-                );
                 if ($request->expectsJson() || $request->is('api/*')) {
                     return response()->json([
                         'success'      => false,
                         'mfa_required' => true,
-                        'message'      => 'Two-factor authentication verification required to access administrative functionality.',
+                        'message'      => 'Two-factor authentication verification required.',
                     ], 403);
                 }
                 return redirect('/auth?mfa_challenge=required');
             }
         }
 
-        // 4. Granular Staff RBAC Enforcement
-
-        // Full Admin has unrestricted access
-        if ($userRole === 'admin') {
+        // Protected Master Controller has full unrestricted authority
+        if ($roleKey === 'master_controller' && $user->is_protected_master) {
             return $next($request);
         }
 
-        // Co-Admin: Broad operations, but restricted from modifying root admins and gateway secrets
-        if ($userRole === 'co-admin') {
-            if (($request->is('api/admin/gateway-settings/*') || $request->is('api/admin/payment-gateways*')) && in_array($request->method(), ['POST', 'PUT', 'DELETE'])) {
-                return $this->forbiddenResponse($request, 'Co-Admins are not authorized to modify payment gateway settings or credentials.');
-            }
-            if ($request->is('api/admin/users/*/wallet-adjustment') && $request->isMethod('post')) {
-                return $this->forbiddenResponse($request, 'Co-Admins are not authorized to execute wallet adjustments.');
-            }
-            if ($request->is('api/admin/security/policies') && $request->isMethod('post')) {
-                return $this->forbiddenResponse($request, 'Co-Admins are not authorized to modify system security policies.');
-            }
-            if ($request->is('api/admin/users/*') && in_array($request->method(), ['PUT', 'POST', 'DELETE'])) {
-                $targetUserId = $request->route('user') instanceof User ? $request->route('user')->id : $request->route('user');
-                if ($targetUserId) {
-                    $targetUser = User::find($targetUserId);
-                    if ($targetUser && $targetUser->isAdmin()) {
-                        return $this->forbiddenResponse($request, 'Co-Admins cannot modify root administrator accounts.');
-                    }
-                }
-            }
-            return $next($request);
-        }
-
-        // Editorial Team: Limited to Content, CMS, Blog, Categories, Banners, Media
-        if (in_array($userRole, ['editorial', 'editorial-team'], true)) {
-            $isAllowed = $request->is('admin*')
-                || $request->is('api/admin/analytics*')
-                || $request->is('api/admin/reports/ledger')
-                || $request->is('api/admin/cms*')
-                || $request->is('api/admin/blog*')
-                || $request->is('api/admin/categories*')
-                || $request->is('api/categories*')
-                || $request->is('api/admin/banners*')
-                || $request->is('api/admin/media*')
-                || $request->is('api/admin/announcements*')
-                || $request->is('api/admin/menus*')
-                || $request->is('api/notifications*');
-
-            if (!$isAllowed) {
-                AuditLogService::log(
+        // Map API & Admin routes to exact Responsibility Area + Action
+        $requirement = $this->resolveRoutePermission($request);
+        if ($requirement !== null) {
+            [$area, $action] = $requirement;
+            if (!StaffAccessService::hasPermission($user, $area, $action)) {
+                StaffAccessService::recordActivity(
+                    $user,
                     'rbac.access_denied',
-                    "Editorial staff user {$user->id} denied access to {$request->method()} {$request->path()}",
-                    ['user_id' => $user->id, 'role' => $user->role, 'path' => $request->path()],
-                    'warning'
+                    StaffAccessService::RESPONSIBILITY_GROUPS[$area]['label'] ?? $area,
+                    null,
+                    null,
+                    null,
+                    ['required' => "{$area}.{$action}", 'path' => $request->path(), 'method' => $request->method()],
+                    'blocked',
+                    $request
                 );
-                return $this->forbiddenResponse($request, 'Unauthorized. Editorial staff can only access CMS, blog, and content management.');
+                return $this->forbiddenResponse(
+                    $request,
+                    "Access denied: your account lacks '{$area}.{$action}' authorization."
+                );
             }
-
-            return $next($request);
         }
 
-        // Support Team: Limited to Support Tickets, Dispute Reports, AI Assistant, Reviews, and Read-Only inquiries
-        if (in_array($userRole, ['support', 'support-team'], true)) {
-            // Block financial approvals/rejections outright
-            if ($request->is('*/approve', '*/reject', '*/approve-funds', '*/resolve')) {
-                if ($request->is('api/admin/reports/*/resolve')) {
-                    // Support is allowed to resolve customer dispute reports
-                } else {
-                    AuditLogService::log(
-                        'rbac.access_denied',
-                        "Support staff user {$user->id} attempted unauthorized financial approval on {$request->path()}",
-                        ['user_id' => $user->id, 'role' => $user->role, 'path' => $request->path()],
-                        'warning'
-                    );
-                    return $this->forbiddenResponse($request, 'Unauthorized. Support staff are not authorized to approve or reject financial transactions.');
-                }
-            }
-
-            // Block user modifications
-            if ($request->is('api/admin/users/*') && in_array($request->method(), ['PUT', 'POST', 'DELETE'])) {
-                return $this->forbiddenResponse($request, 'Unauthorized. Support staff cannot modify user accounts or verification status.');
-            }
-
-            // Allowed support paths
-            $isAllowed = $request->is('admin*')
-                || $request->is('api/admin/support-tickets*')
-                || $request->is('api/admin/reports*')
-                || $request->is('api/admin/ai-*')
-                || $request->is('api/admin/knowledge-base*')
-                || $request->is('api/admin/reviews*')
-                || ($request->is('api/admin/users*') && $request->isMethod('get'))
-                || ($request->is('api/admin/deals*') && $request->isMethod('get'))
-                || ($request->is('api/admin/deposits*') && $request->isMethod('get'))
-                || ($request->is('api/admin/withdrawals*') && $request->isMethod('get'))
-                || ($request->is('api/admin/connect/conversations*') && $request->isMethod('get'))
-                || ($request->is('api/admin/connect/attachments*') && $request->isMethod('get'))
-                || $request->is('api/notifications*');
-
-            if (!$isAllowed) {
-                AuditLogService::log(
-                    'rbac.access_denied',
-                    "Support staff user {$user->id} denied access to {$request->method()} {$request->path()}",
-                    ['user_id' => $user->id, 'role' => $user->role, 'path' => $request->path()],
-                    'warning'
-                );
-                return $this->forbiddenResponse($request, 'Unauthorized. Insufficient staff permissions for this action.');
-            }
-
-            return $next($request);
-        }
-
-        return $this->forbiddenResponse($request, 'Unauthorized staff role.');
+        return $next($request);
     }
 
     /**
-     * Generate forbidden response based on request format.
+     * Resolve exact [responsibility_area, action] tuple for any admin request.
      */
+    protected function resolveRoutePermission(Request $request): ?array
+    {
+        $path = trim($request->path(), '/');
+        $method = strtoupper($request->method());
+
+        $actionFromMethod = match ($method) {
+            'DELETE'        => 'delete',
+            'POST', 'PUT', 'PATCH' => 'edit',
+            default         => 'view',
+        };
+
+        // Support SPA deep URLs (/faitor/<section>) directly typed by staff
+        if ($path === 'faitor') {
+            return ['core_operations', 'view'];
+        }
+        if (str_starts_with($path, 'faitor/')) {
+            $seg = strtolower(explode('/', $path)[1] ?? '');
+            return match ($seg) {
+                'projectsubmissions', 'projects', 'connectoversight', 'connect' => ['core_operations', 'view'],
+                'blog', 'categories', 'media', 'reviews' => ['content_engine', 'view'],
+                'banners', 'bannereditor', 'coupons', 'couponeditor', 'couponanalytics', 'announcements', 'broadcastcomposer', 'broadcastanalytics', 'broadcasts' => ['promotion_marketing', 'view'],
+                'deposits', 'withdrawals', 'gateways', 'charges', 'ledger', 'analytics' => ['financial_control', 'view'],
+                'users', 'deals', 'disputes', 'support', 'knowledgebase', 'kb', 'ailivechat', 'aichat', 'reports' => ['users_support', 'view'],
+                'staffsettings', 'staff', 'staff-privileges', 'staffprivileges', 'usersettings', 'sitesettings', 'menus', 'security', 'backup', 'alerts' => ['settings', 'view'],
+                default => null,
+            };
+        }
+
+        // Settings Group
+        if ($request->is('api/admin/staff*', 'api/admin/menus*', 'api/admin/security*', 'api/admin/site-settings*', 'api/admin/backup*', 'api/admin/alerts*')) {
+            if ($request->is('api/admin/staff/*/sessions/*', 'api/admin/staff/*/logout-all', 'api/admin/menus/*/publish')) {
+                return ['settings', 'manage'];
+            }
+            if ($method === 'POST' && ($path === 'api/admin/staff' || $path === 'api/admin/menus')) {
+                return ['settings', 'create'];
+            }
+            return ['settings', $actionFromMethod];
+        }
+
+        // Financial Control Group
+        if ($request->is('api/admin/deposits*', 'api/admin/withdrawals*', 'api/admin/gateway-settings*', 'api/admin/payment-gateways*', 'api/admin/charges*', 'api/admin/commission-tiers*', 'api/admin/ledger*', 'api/admin/analytics*')) {
+            if ($request->is('*/approve', '*/process', '*/complete')) {
+                return ['financial_control', 'approve'];
+            }
+            if ($request->is('*/reject', '*/fail', '*/reverse')) {
+                return ['financial_control', 'reject'];
+            }
+            if ($request->is('*/export*')) {
+                return ['financial_control', 'export'];
+            }
+            if ($request->is('*/toggle', '*/test-connection', '*/duplicate')) {
+                return ['financial_control', 'manage'];
+            }
+            if ($method === 'POST' && ($request->is('api/admin/payment-gateways', 'api/admin/charges*', 'api/admin/commission-tiers*', 'api/admin/ledger/expenses'))) {
+                return ['financial_control', 'create'];
+            }
+            return ['financial_control', $actionFromMethod];
+        }
+
+        // Core Operations Group
+        if ($request->is('api/admin/deals*', 'api/admin/projects*', 'api/admin/connect*')) {
+            if ($request->is('*/approve-funds')) {
+                return ['financial_control', 'approve'];
+            }
+            if ($request->is('*/intervene', '*/lock', '*/unlock', '*/notice')) {
+                return ['core_operations', 'manage'];
+            }
+            return ['core_operations', $actionFromMethod];
+        }
+
+        // Content Engine Group
+        if ($request->is('api/admin/blog*', 'api/admin/cms*', 'api/admin/categories*', 'api/categories*', 'api/admin/media*', 'api/admin/reviews*')) {
+            if ($method === 'POST' && ($path === 'api/admin/blog' || $path === 'api/admin/categories' || $path === 'api/categories' || $path === 'api/admin/media/upload')) {
+                return ['content_engine', 'create'];
+            }
+            if ($request->is('*/duplicate', '*/bulk', '*/approve', '*/reject', '*/moderate')) {
+                return ['content_engine', 'manage'];
+            }
+            return ['content_engine', $actionFromMethod];
+        }
+
+        // Promotion & Marketing Group
+        if ($request->is('api/admin/banners*', 'api/admin/coupons*', 'api/admin/announcements*', 'api/admin/broadcasts*')) {
+            if ($request->is('*/analytics*', '*/export*')) {
+                return ['promotion_marketing', 'view'];
+            }
+            if ($request->is('*/send', '*/publish', '*/pause', '*/duplicate', '*/toggle')) {
+                return ['promotion_marketing', 'manage'];
+            }
+            if ($method === 'POST' && ($path === 'api/admin/banners' || $path === 'api/admin/coupons' || $path === 'api/admin/announcements' || $path === 'api/admin/broadcasts')) {
+                return ['promotion_marketing', 'create'];
+            }
+            return ['promotion_marketing', $actionFromMethod];
+        }
+
+        // Users & Support Group
+        if ($request->is('api/admin/users*', 'api/users*', 'api/admin/disputes*', 'api/admin/reports*', 'api/admin/support-tickets*', 'api/admin/knowledge-base*', 'api/admin/ai-*')) {
+            if ($request->is('api/admin/users/*/wallet-adjustment')) {
+                return ['financial_control', 'manage'];
+            }
+            if ($request->is('api/admin/disputes/*/resolve', 'api/admin/reports/*/resolve')) {
+                return ['users_support', 'approve'];
+            }
+            if ($request->is('*/assign', '*/status', '*/priority', '*/close', '*/request-evidence', '*/suspend', '*/ban', '*/activate', '*/bulk')) {
+                return ['users_support', 'manage'];
+            }
+            if ($method === 'POST' && ($path === 'api/admin/support-tickets' || $path === 'api/admin/knowledge-base' || $path === 'api/admin/knowledge-base/categories')) {
+                return ['users_support', 'create'];
+            }
+            return ['users_support', $actionFromMethod];
+        }
+
+        return null;
+    }
+
     protected function forbiddenResponse(Request $request, string $message): Response
     {
         if ($request->expectsJson() || $request->is('api/*')) {

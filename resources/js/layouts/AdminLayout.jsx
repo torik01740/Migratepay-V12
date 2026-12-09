@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Box } from '@chakra-ui/react';
+import { Box, Text, Button, Flex } from '@chakra-ui/react';
 import { DashboardLayout } from './DashboardLayout';
+import { useAuth } from '../hooks/useAuth';
 
 // Core Reconstructed Modules
 import { AdminDashboardHome } from '../pages/dashboard/admin/DashboardHome';
@@ -43,6 +44,7 @@ const ROUTE_NAV_MAP = {
     deposits: 'Deposits',
     withdrawals: 'Withdrawals',
     deals: 'Deals',
+    disputes: 'Deals',
     connect: 'ConnectOversight',
     connectoversight: 'ConnectOversight',
     gateways: 'Gateways',
@@ -58,9 +60,11 @@ const ROUTE_NAV_MAP = {
     bannereditor: 'BannerEditor',
     cms: 'ManagePages',
     pages: 'ManagePages',
+    managepages: 'ManagePages',
     blog: 'Blog',
     media: 'Media',
     aichat: 'AiLiveChat',
+    ailivechat: 'AiLiveChat',
     submissions: 'ProjectSubmissions',
     projectsubmissions: 'ProjectSubmissions',
     projects: 'ProjectSubmissions',
@@ -70,6 +74,9 @@ const ROUTE_NAV_MAP = {
     broadcastanalytics: 'BroadcastAnalytics',
     sitesettings: 'SiteSettings',
     staff: 'StaffSettings',
+    staffsettings: 'StaffSettings',
+    'staff-privileges': 'StaffSettings',
+    staffprivileges: 'StaffSettings',
     usersettings: 'StaffSettings',
     menus: 'Menus',
     backup: 'Backup',
@@ -82,6 +89,7 @@ const ROUTE_NAV_MAP = {
 };
 
 export const AdminLayout = () => {
+    const { user } = useAuth();
     const parseDeepSubRoute = () => {
         if (typeof window === 'undefined') return { nav: 'Dashboard', subId: null };
         const pathParts = window.location.pathname.split('/').filter(Boolean);
@@ -103,7 +111,7 @@ export const AdminLayout = () => {
         }
         if (sub && ROUTE_NAV_MAP[sub]) {
             const mapped = ROUTE_NAV_MAP[sub];
-            if ((sub === 'projects' || sub === 'projectsubmissions' || sub === 'submissions') && third) {
+            if ((sub === 'projects' || sub === 'projectsubmissions' || sub === 'submissions' || sub === 'deals' || sub === 'disputes' || sub === 'users') && third) {
                 return { nav: mapped, subId: Number(third) || null };
             }
             return { nav: mapped, subId: null };
@@ -114,25 +122,30 @@ export const AdminLayout = () => {
     const initialRoute = parseDeepSubRoute();
     const [activeNav, setActiveNav] = useState(initialRoute.nav);
     const [deepProjectId, setDeepProjectId] = useState(initialRoute.nav === 'ProjectSubmissions' ? initialRoute.subId : null);
+    const [deepDisputeDealId, setDeepDisputeDealId] = useState(initialRoute.nav === 'Deals' ? initialRoute.subId : null);
+    const [deepUserId, setDeepUserId] = useState(initialRoute.nav === 'Users' ? initialRoute.subId : null);
     const [editingBannerId, setEditingBannerId] = useState(initialRoute.nav === 'BannerEditor' ? initialRoute.subId : null);
     const [editingCouponId, setEditingCouponId] = useState(initialRoute.nav === 'CouponEditor' ? initialRoute.subId : null);
     const [analyticsCouponId, setAnalyticsCouponId] = useState(null);
     const [editingBroadcastId, setEditingBroadcastId] = useState(initialRoute.nav === 'BroadcastComposer' ? initialRoute.subId : null);
     const [analyticsBroadcastId, setAnalyticsBroadcastId] = useState(null);
 
-    const handleNavSelect = (navId) => {
-        setActiveNav(navId);
-        setDeepProjectId(null);
-        if (navId === 'CouponEditor') setEditingCouponId(null);
-        if (navId === 'CouponAnalytics') setAnalyticsCouponId(null);
-        if (navId === 'BroadcastComposer') setEditingBroadcastId(null);
-        if (navId === 'BroadcastAnalytics') setAnalyticsBroadcastId(null);
-        if (navId === 'BannerEditor') setEditingBannerId(null);
+    const handleNavSelect = (navId, targetId = null) => {
+        const resolvedNav = navId === 'Projects' ? 'ProjectSubmissions' : navId;
+        setActiveNav(resolvedNav);
+        setDeepProjectId(resolvedNav === 'ProjectSubmissions' ? targetId : null);
+        setDeepDisputeDealId(resolvedNav === 'Deals' ? targetId : null);
+        setDeepUserId(resolvedNav === 'Users' ? targetId : null);
+        if (resolvedNav === 'CouponEditor') setEditingCouponId(null);
+        if (resolvedNav === 'CouponAnalytics') setAnalyticsCouponId(null);
+        if (resolvedNav === 'BroadcastComposer') setEditingBroadcastId(null);
+        if (resolvedNav === 'BroadcastAnalytics') setAnalyticsBroadcastId(null);
+        if (resolvedNav === 'BannerEditor') setEditingBannerId(null);
 
-        const slug = navId === 'Dashboard' ? '' : navId.toLowerCase();
-        const newPath = slug ? `/faitor/${slug}` : '/faitor';
+        const slug = resolvedNav === 'Dashboard' ? '' : resolvedNav.toLowerCase();
+        const newPath = slug ? (targetId ? `/faitor/${slug}/${targetId}` : `/faitor/${slug}`) : '/faitor';
         if (window.location.pathname !== newPath) {
-            window.history.pushState({ navId }, '', newPath);
+            window.history.pushState({ navId: resolvedNav, subId: targetId }, '', newPath);
         }
     };
 
@@ -140,11 +153,15 @@ export const AdminLayout = () => {
         const handlePopState = (e) => {
             if (e.state && e.state.navId) {
                 setActiveNav(e.state.navId);
-                setDeepProjectId(e.state.projectId || null);
+                setDeepProjectId(e.state.navId === 'ProjectSubmissions' ? (e.state.subId || e.state.projectId || null) : null);
+                setDeepDisputeDealId(e.state.navId === 'Deals' ? (e.state.subId || null) : null);
+                setDeepUserId(e.state.navId === 'Users' ? (e.state.subId || null) : null);
             } else {
                 const parsed = parseDeepSubRoute();
                 setActiveNav(parsed.nav);
                 setDeepProjectId(parsed.nav === 'ProjectSubmissions' ? parsed.subId : null);
+                setDeepDisputeDealId(parsed.nav === 'Deals' ? parsed.subId : null);
+                setDeepUserId(parsed.nav === 'Users' ? parsed.subId : null);
                 setEditingBannerId(parsed.nav === 'BannerEditor' ? parsed.subId : null);
                 setEditingCouponId(parsed.nav === 'CouponEditor' ? parsed.subId : null);
                 setEditingBroadcastId(parsed.nav === 'BroadcastComposer' ? parsed.subId : null);
@@ -156,17 +173,35 @@ export const AdminLayout = () => {
     }, []);
 
     const renderContent = () => {
+        const allowedModules = Array.isArray(user?.effective_access?.allowed_modules)
+            ? user.effective_access.allowed_modules
+            : null;
+        if (allowedModules && !allowedModules.includes(activeNav)) {
+            const firstAllowed = allowedModules[0] || 'Support';
+            return (
+                <Flex direction="column" align="center" justify="center" bg="white" borderRadius="2xl" borderWidth="1px" borderColor="#E5EAF2" p={10} textAlign="center" gap={3} boxShadow="sm">
+                    <Text fontSize="lg" fontWeight="900" color="#101828">Access Restricted</Text>
+                    <Text fontSize="sm" color="#667085" maxW="460px">
+                        Your current staff role ({user?.effective_access?.role_title || user?.role}) does not include permission to access this module.
+                    </Text>
+                    <Button size="sm" bg="#155EEF" color="white" borderRadius="xl" onClick={() => handleNavSelect(firstAllowed)}>
+                        Go to Authorized Workspace
+                    </Button>
+                </Flex>
+            );
+        }
+
         switch (activeNav) {
             case 'Dashboard':
                 return <AdminDashboardHome onNavigate={handleNavSelect} />;
             case 'Users':
-                return <UsersManagementModule />;
+                return <UsersManagementModule initialUserId={deepUserId} />;
             case 'Deposits':
                 return <DepositsManagementModule onNavigate={handleNavSelect} />;
             case 'Withdrawals':
                 return <WithdrawalsManagementModule onNavigate={handleNavSelect} />;
             case 'Deals':
-                return <DealsManagementModule />;
+                return <DealsManagementModule initialSubId={deepDisputeDealId} onNavigate={handleNavSelect} />;
             case 'ConnectOversight':
                 return <ConnectOversightModule />;
             case 'Gateways':
@@ -174,7 +209,7 @@ export const AdminLayout = () => {
             case 'Charges':
                 return <ChargeManagementModule />;
             case 'Support':
-                return <SupportTicketsModule />;
+                return <SupportTicketsModule onNavigate={handleNavSelect} />;
             case 'Reports':
                 return <ReportsManagementModule />;
             case 'Analytics':

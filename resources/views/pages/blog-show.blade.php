@@ -38,6 +38,18 @@
 @endpush
 
 @section('content')
+@if(!empty($isPreview) && $post->status !== 'published')
+    <div style="max-width: 860px; margin: 152px auto -102px; padding: 0 20px; position: relative; z-index: 20;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;padding:10px 16px;border-radius:12px;font-size:13px;font-weight:700;box-shadow:0 4px 12px rgba(146,64,14,0.08);">
+            <span>
+                Instant Preview Mode — Current Status: {{ ucwords(str_replace('_', ' ', $post->status)) }} (not visible to public visitors)
+            </span>
+            <a href="/faitor" style="color:#155EEF;text-decoration:none;font-weight:800;">
+                Return to Admin Tower →
+            </a>
+        </div>
+    </div>
+@endif
 <article style="max-width: 860px; margin: 110px auto 72px; padding: 0 20px;">
     <a href="/blog" style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#155EEF;text-decoration:none;margin-bottom:20px;">
         ← Back to MigratePay Blog

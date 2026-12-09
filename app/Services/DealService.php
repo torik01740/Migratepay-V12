@@ -5,13 +5,17 @@ namespace App\Services;
 use App\Models\Coupon;
 use App\Models\CouponUsage;
 use App\Models\Deal;
+use App\Models\DisputeActivityLog;
+use App\Models\DisputeMessage;
 use App\Models\Notification;
 use App\Models\Report;
 use App\Models\SystemSetting;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 class DealService
@@ -876,42 +880,395 @@ class DealService
     }
 
     /**
-     * Report an issue in a deal.
+     * Store private dispute evidence files safely and return normalized metadata.
      */
-    public function reportIssue(int $id, User $user, array $data): Report
+    public function storeDisputeAttachments(int $reportId, array $files): array
     {
-        $deal = Deal::findOrFail($id);
-
-        if (!$this->isParty($deal, $user)) {
-            throw new RuntimeException('Not authorized.');
+        $stored = [];
+        foreach ($files as $file) {
+            if (!$file instanceof UploadedFile || !$file->isValid()) {
+                continue;
+            }
+            $origName = $file->getClientOriginalName();
+            $ext = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: 'bin');
+            $safeName = Str::uuid() . '.' . preg_replace('/[^a-z0-9]/', '', $ext);
+            $path = $file->storeAs("dispute_evidence/{$reportId}", $safeName, 'private');
+            if ($path) {
+                $stored[] = [
+                    'disk'          => 'private',
+                    'path'          => $path,
+                    'original_name' => $origName,
+                    'mime_type'     => $file->getMimeType() ?: $file->getClientMimeType(),
+                    'size_bytes'    => (int) $file->getSize(),
+                ];
+            }
         }
-
-        $report = Report::create([
-            'deal_id'     => $deal->id,
-            'reported_by' => $user->id,
-            'reason'      => $data['reason'],
-            'description' => $data['description'] ?? '',
-            'status'      => 'open',
-        ]);
-
-        return $report->load('reporter');
+        return $stored;
     }
 
     /**
-     * Get reports for a deal.
+     * Format dispute message for safe API exposure with secure streaming URLs.
+     */
+    public function formatDisputeMessage(DisputeMessage $m): array
+    {
+        $rawAtts = is_array($m->attachments) ? $m->attachments : [];
+        $formattedAtts = [];
+        foreach ($rawAtts as $idx => $att) {
+            $url = route('private.files.stream', ['type' => 'dispute_attachment', 'id' => $m->id]) . '?index=' . $idx;
+            $formattedAtts[] = [
+                'index'         => $idx,
+                'original_name' => $att['original_name'] ?? ('evidence-' . ($idx + 1)),
+                'mime_type'     => $att['mime_type'] ?? 'application/octet-stream',
+                'size_bytes'    => (int) ($att['size_bytes'] ?? 0),
+                'url'           => $url,
+                'download_url'  => $url . '&download=1',
+            ];
+        }
+
+        return [
+            'id'               => $m->id,
+            'report_id'        => $m->report_id,
+            'deal_id'          => $m->deal_id,
+            'sender_id'        => $m->sender_id,
+            'sender_role'      => $m->sender_role,
+            'sender_name'      => $m->sender?->display_name ?: $m->sender?->name ?: ($m->sender_role === 'admin' ? 'MigratePay Admin' : ucfirst($m->sender_role)),
+            'sender_username'  => $m->sender?->username,
+            'sender_avatar'    => $m->sender?->profile_photo,
+            'message'          => $m->message,
+            'is_internal_note' => (bool) $m->is_internal_note,
+            'attachments'      => $formattedAtts,
+            'created_at'       => $m->created_at?->toISOString(),
+        ];
+    }
+
+    /**
+     * Notify all active staff members (avoiding duplicates and omitting self).
+     */
+    public function notifyStaffMembers(string $type, string $title, string $message, string $refType, int $refId, ?int $excludeUserId = null, ?int $preferredStaffId = null): void
+    {
+        $staff = User::whereIn('role', ['admin', 'co-admin', 'co_admin', 'support', 'support-team'])
+            ->where('status', 'active')
+            ->get();
+
+        $recipients = $preferredStaffId
+            ? $staff->filter(fn ($u) => $u->id === $preferredStaffId || $u->isAdmin())
+            : $staff;
+
+        foreach ($recipients as $member) {
+            if ($excludeUserId && $member->id === $excludeUserId) {
+                continue;
+            }
+            Notification::create([
+                'user_id'        => $member->id,
+                'type'           => $type,
+                'title'          => $title,
+                'message'        => $message,
+                'reference_type' => $refType,
+                'reference_id'   => $refId,
+            ]);
+        }
+    }
+
+    /**
+     * Admin refunds escrowed deal funds atomically to buyer (using authoritative WalletService).
+     */
+    public function adminRefundFunds(int $id, User $admin, ?string $reason = null): array
+    {
+        return DB::transaction(function () use ($id, $admin, $reason) {
+            $deal = Deal::lockForUpdate()->findOrFail($id);
+
+            $permittedStates = ['funds_secured', 'buyer_review', 'disputed'];
+            if (!in_array($deal->status, $permittedStates, true)) {
+                throw new RuntimeException("Cannot refund funds: deal is currently in '{$deal->status}' status.");
+            }
+            if ($deal->admin_approved) {
+                throw new RuntimeException('Funds already released to seller.');
+            }
+
+            $buyer = $this->getBuyer($deal);
+            if (!$buyer) {
+                throw new RuntimeException('Buyer account could not be resolved for escrow refund.');
+            }
+
+            $refundAmount = DecimalSafeMath::canonicalize($deal->buyer_pays, 2);
+            $transaction = $this->walletService->refundEscrow(
+                $buyer,
+                $refundAmount,
+                $deal,
+                $reason ?: "Admin dispute resolution refund: {$deal->title}"
+            );
+
+            $deal->update([
+                'status'       => 'cancelled',
+                'completed_at' => now(),
+            ]);
+
+            Notification::create([
+                'user_id'        => $buyer->id,
+                'type'           => 'dispute_resolved',
+                'title'          => 'Escrow Refunded by Admin',
+                'message'        => "৳{$refundAmount} has been refunded to your wallet for deal: {$deal->title}.",
+                'reference_type' => Deal::class,
+                'reference_id'   => $deal->id,
+            ]);
+
+            if ($seller = $this->getSeller($deal)) {
+                Notification::create([
+                    'user_id'        => $seller->id,
+                    'type'           => 'dispute_resolved',
+                    'title'          => 'Deal Refunded to Buyer',
+                    'message'        => "Admin resolved the dispute and refunded escrow for '{$deal->title}'.",
+                    'reference_type' => Deal::class,
+                    'reference_id'   => $deal->id,
+                ]);
+            }
+
+            AuditLogService::log(
+                'deal.admin_refund',
+                "Admin {$admin->email} refunded ৳{$refundAmount} for deal #{$deal->id} ({$deal->deal_id})",
+                'Deal',
+                $deal->id
+            );
+
+            return [
+                'deal'           => $deal->fresh(['initiator', 'counterparty']),
+                'wallet_balance' => $this->walletService->getBalance($buyer->id),
+                'transaction'    => $transaction,
+            ];
+        });
+    }
+
+    /**
+     * Report an issue / open a formal dispute in a deal.
+     */
+    public function reportIssue(int $id, User $user, array $data, array $files = []): Report
+    {
+        return DB::transaction(function () use ($id, $user, $data, $files) {
+            $deal = Deal::lockForUpdate()->findOrFail($id);
+
+            if (!$this->isParty($deal, $user)) {
+                throw new RuntimeException('Not authorized.');
+            }
+
+            $senderRole = $this->isBuyer($deal, $user) ? 'buyer' : 'seller';
+            $report = Report::create([
+                'deal_id'          => $deal->id,
+                'reported_by'      => $user->id,
+                'reason'           => $data['reason'],
+                'category'         => $data['category'] ?? 'Escrow Dispute',
+                'priority'         => strtolower((string) ($data['priority'] ?? 'normal')),
+                'description'      => $data['description'] ?? '',
+                'status'           => 'open',
+                'last_activity_at' => now(),
+            ]);
+
+            $code = 'DSP-' . str_pad((string) $report->id, 4, '0', STR_PAD_LEFT);
+            $report->update(['dispute_code' => $code]);
+
+            $attachments = !empty($files) ? $this->storeDisputeAttachments($report->id, $files) : [];
+
+            $initialText = trim((string) ($data['description'] ?? ''));
+            if ($initialText === '') {
+                $initialText = "Dispute opened for reason: {$data['reason']}";
+            }
+
+            DisputeMessage::create([
+                'report_id'        => $report->id,
+                'deal_id'          => $deal->id,
+                'sender_id'        => $user->id,
+                'sender_role'      => $senderRole,
+                'message'          => $initialText,
+                'is_internal_note' => false,
+                'attachments'      => $attachments ?: null,
+                'read_by_buyer_at' => $senderRole === 'buyer' ? now() : null,
+                'read_by_seller_at'=> $senderRole === 'seller' ? now() : null,
+            ]);
+
+            DisputeActivityLog::create([
+                'report_id' => $report->id,
+                'actor_id'  => $user->id,
+                'action'    => 'created',
+                'to_value'  => 'open',
+                'details'   => "Opened by {$senderRole}: {$data['reason']}",
+            ]);
+
+            if (in_array($deal->status, ['funds_secured', 'buyer_review'], true)) {
+                $deal->update(['status' => 'disputed']);
+            }
+
+            // Notify creator confirmation + counterparty + staff
+            Notification::create([
+                'user_id'        => $user->id,
+                'type'           => 'dispute_received',
+                'title'          => "Dispute {$code} Received",
+                'message'        => "Your dispute regarding '{$deal->title}' has been submitted to our mediation team.",
+                'reference_type' => Deal::class,
+                'reference_id'   => $deal->id,
+            ]);
+
+            $otherParty = $senderRole === 'buyer' ? $this->getSeller($deal) : $this->getBuyer($deal);
+            if ($otherParty && $otherParty->id !== $user->id) {
+                Notification::create([
+                    'user_id'        => $otherParty->id,
+                    'type'           => 'dispute_opened',
+                    'title'          => "Dispute Filed on Deal {$deal->deal_id}",
+                    'message'        => "{$user->name} opened dispute {$code} ({$data['reason']}) on '{$deal->title}'.",
+                    'reference_type' => Deal::class,
+                    'reference_id'   => $deal->id,
+                ]);
+            }
+
+            $this->notifyStaffMembers(
+                'dispute_submitted',
+                "New Dispute {$code}",
+                "Dispute submitted on deal {$deal->deal_id} ('{$deal->title}') by {$user->name}.",
+                Report::class,
+                $report->id,
+                $user->id
+            );
+
+            return $report->fresh(['reporter', 'messages.sender', 'deal']);
+        });
+    }
+
+    /**
+     * Get reports for a deal (stripping admin-only internal notes for non-staff).
      */
     public function getReports(int $id, User $user)
     {
         $deal = Deal::findOrFail($id);
 
-        if (!$this->isParty($deal, $user) && $user->role !== 'admin') {
+        if (!$this->isParty($deal, $user) && !$user->isStaff()) {
             throw new RuntimeException('Not authorized.');
         }
 
-        return Report::with('reporter')
+        $isStaff = $user->isStaff();
+        $isBuyer = $this->isBuyer($deal, $user);
+
+        $reports = Report::with([
+            'reporter:id,name,username,display_name,profile_photo',
+            'resolver:id,name,username,display_name',
+            'assignedStaff:id,name,username,display_name',
+            'messages' => function ($q) use ($isStaff) {
+                if (!$isStaff) {
+                    $q->where('is_internal_note', false);
+                }
+                $q->with('sender:id,name,username,display_name,profile_photo,role')->orderBy('created_at', 'asc');
+            },
+            'activityLogs' => function ($q) use ($isStaff) {
+                if (!$isStaff) {
+                    $q->where('action', '!=', 'internal_note');
+                }
+                $q->with('actor:id,name,username,display_name')->orderBy('created_at', 'desc');
+            },
+        ])
             ->where('deal_id', $deal->id)
             ->orderBy('created_at', 'desc')
             ->get();
+
+        // Mark participant read timestamps on visible messages
+        if (!$isStaff && $reports->isNotEmpty()) {
+            $col = $isBuyer ? 'read_by_buyer_at' : 'read_by_seller_at';
+            DisputeMessage::whereIn('report_id', $reports->pluck('id'))
+                ->where('is_internal_note', false)
+                ->whereNull($col)
+                ->update([$col => now()]);
+        }
+
+        return $reports->map(function (Report $r) {
+            $arr = $r->toArray();
+            $arr['formatted_messages'] = $r->messages->map(fn ($m) => $this->formatDisputeMessage($m))->values()->all();
+            return $arr;
+        });
+    }
+
+    /**
+     * Buyer or Seller replies to an active dispute thread (with optional evidence attachments).
+     */
+    public function replyUserDispute(int $dealId, int $reportId, User $user, string $message, array $files = []): array
+    {
+        return DB::transaction(function () use ($dealId, $reportId, $user, $message, $files) {
+            $deal = Deal::findOrFail($dealId);
+            if (!$this->isParty($deal, $user)) {
+                throw new RuntimeException('Unauthorized access to this dispute.');
+            }
+
+            $report = Report::lockForUpdate()->where('deal_id', $deal->id)->findOrFail($reportId);
+            if (strtolower((string) $report->status) === 'closed') {
+                throw new RuntimeException('This dispute has been closed and can no longer receive replies.');
+            }
+
+            $senderRole = $this->isBuyer($deal, $user) ? 'buyer' : 'seller';
+
+            $msg = DisputeMessage::create([
+                'report_id'         => $report->id,
+                'deal_id'           => $deal->id,
+                'sender_id'         => $user->id,
+                'sender_role'       => $senderRole,
+                'message'           => trim($message),
+                'is_internal_note'  => false,
+                'attachments'       => null,
+                'read_by_buyer_at'  => $senderRole === 'buyer' ? now() : null,
+                'read_by_seller_at' => $senderRole === 'seller' ? now() : null,
+            ]);
+
+            if (!empty($files)) {
+                $stored = $this->storeDisputeAttachments($report->id, $files);
+                if (!empty($stored)) {
+                    $msg->update(['attachments' => $stored]);
+                }
+            }
+
+            $prevStatus = strtolower((string) $report->status);
+            $nextStatus = $report->status;
+            if (
+                ($prevStatus === 'awaiting_buyer' && $senderRole === 'buyer') ||
+                ($prevStatus === 'awaiting_seller' && $senderRole === 'seller') ||
+                $prevStatus === 'open'
+            ) {
+                $nextStatus = 'under_review';
+            }
+
+            $report->update([
+                'status'           => $nextStatus,
+                'last_activity_at' => now(),
+            ]);
+
+            DisputeActivityLog::create([
+                'report_id'  => $report->id,
+                'actor_id'   => $user->id,
+                'action'     => !empty($files) ? 'evidence_uploaded' : 'message',
+                'from_value' => $prevStatus !== $nextStatus ? $prevStatus : null,
+                'to_value'   => $prevStatus !== $nextStatus ? $nextStatus : null,
+                'details'    => !empty($files)
+                    ? "{$senderRole} replied with " . count($files) . " evidence file(s)."
+                    : "{$senderRole} posted a message.",
+            ]);
+
+            $otherParty = $senderRole === 'buyer' ? $this->getSeller($deal) : $this->getBuyer($deal);
+            if ($otherParty && $otherParty->id !== $user->id) {
+                Notification::create([
+                    'user_id'        => $otherParty->id,
+                    'type'           => 'dispute_message',
+                    'title'          => "New Reply on Dispute {$report->dispute_code}",
+                    'message'        => "{$user->name} added an update to dispute {$report->dispute_code} ({$deal->title}).",
+                    'reference_type' => Deal::class,
+                    'reference_id'   => $deal->id,
+                ]);
+            }
+
+            $this->notifyStaffMembers(
+                'dispute_reply',
+                "Participant Reply • {$report->dispute_code}",
+                "{$user->name} ({$senderRole}) posted a new message" . (!empty($files) ? ' with evidence' : '') . " in {$report->dispute_code}.",
+                Report::class,
+                $report->id,
+                $user->id,
+                $report->assigned_to
+            );
+
+            return $this->formatDisputeMessage($msg->fresh('sender'));
+        });
     }
 
     /**
@@ -993,6 +1350,21 @@ class DealService
             return $deal->counterparty;
         }
         return User::where('email', strtolower(trim($deal->counterparty_email)))->first();
+    }
+
+    /**
+     * Get the buyer user model.
+     */
+    public function getBuyer(Deal $deal): ?User
+    {
+        $buyerId = $this->getBuyerId($deal);
+        if ($buyerId) {
+            return User::find($buyerId);
+        }
+        if ($deal->initiator_role === 'seller' && $deal->counterparty_email) {
+            return User::where('email', strtolower(trim($deal->counterparty_email)))->first();
+        }
+        return null;
     }
 
     /**

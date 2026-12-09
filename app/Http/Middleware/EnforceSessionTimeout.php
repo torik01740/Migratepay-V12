@@ -33,6 +33,34 @@ class EnforceSessionTimeout
                 return redirect()->guest('/login')->with('warning', "Your account is {$user->status}. Please contact support.");
             }
 
+            // Server-side revocation check (Log Out All Devices / Single Session Revocation)
+            $sessionId = $request->hasSession() ? $request->session()->getId() : null;
+            $sessionTokenVer = $request->session()->get('auth.token_version');
+            $userTokenVer = (int) ($user->token_version ?? 1);
+            $revokedRow = $sessionId
+                ? \App\Models\StaffSession::where('session_id', $sessionId)->where('is_revoked', true)->exists()
+                : false;
+
+            if ($revokedRow || ($sessionTokenVer !== null && (int) $sessionTokenVer !== $userTokenVer)) {
+                Auth::logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                if ($request->expectsJson() || $request->is('api/*')) {
+                    return response()->json([
+                        'success'         => false,
+                        'message'         => 'Your session was terminated by an administrator. Please log in again.',
+                        'session_revoked' => true,
+                    ], 401);
+                }
+
+                return redirect()->guest('/auth')->with('warning', 'Your session was terminated. Please log in again.');
+            }
+
+            if ($sessionTokenVer === null) {
+                $request->session()->put('auth.token_version', $userTokenVer);
+            }
+
             $timeoutMinutes = (int)SystemSetting::get('security.session_timeout_minutes', 30);
 
             if ($timeoutMinutes > 0 && $request->session()->has('last_activity_time')) {

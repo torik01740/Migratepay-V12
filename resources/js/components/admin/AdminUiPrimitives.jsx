@@ -51,7 +51,9 @@ export const AdminKpiCard = ({
         bg={gradient}
         borderWidth="1px"
         borderColor={borderColor}
-        p={stacked ? 3.5 : 4}
+        p={stacked ? 4 : 4}
+        pb={stacked ? 5 : 5}
+        minH="104px"
         boxShadow="0 2px 10px rgba(15, 23, 42, 0.04)"
         cursor={onClick ? 'pointer' : 'default'}
         transition="all 0.18s ease"
@@ -278,23 +280,45 @@ export const getStatusPillStyle = (status) => {
         case 'completed':
         case 'released':
         case 'active':
+        case 'resolved':
+        case 'published':
             return { bg: '#ECFDF3', color: '#027A48', borderColor: '#ABEFC6', dot: '#12B76A' };
         case 'processing':
         case 'funds_secured':
         case 'ongoing':
+        case 'in_progress':
+        case 'in progress':
             return { bg: '#EFF8FF', color: '#175CD3', borderColor: '#B2DDFF', dot: '#155EEF' };
         case 'pending':
         case 'pending_review':
         case 'awaiting_acceptance':
         case 'buyer_review':
         case 'under_review':
+        case 'awaiting_buyer':
+        case 'awaiting_seller':
+        case 'waiting_for_user':
+        case 'waiting for user':
+        case 'waiting_for_support':
+        case 'waiting for support':
             return { bg: '#FFFAEB', color: '#B54708', borderColor: '#FEDF89', dot: '#F79009' };
         case 'rejected':
         case 'failed':
         case 'disputed':
         case 'declined':
         case 'cancelled':
+        case 'open':
+        case 'escalated':
+        case 'high':
+        case 'urgent':
             return { bg: '#FEF3F2', color: '#B42318', borderColor: '#FECDCA', dot: '#F04438' };
+        case 'normal':
+        case 'medium':
+            return { bg: '#EFF8FF', color: '#175CD3', borderColor: '#B2DDFF', dot: '#155EEF' };
+        case 'closed':
+        case 'inactive':
+        case 'draft':
+        case 'low':
+        case 'none':
         default:
             return { bg: '#F2F4F7', color: '#344054', borderColor: '#E4E7EC', dot: '#667085' };
     }

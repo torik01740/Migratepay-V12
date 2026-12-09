@@ -25,6 +25,7 @@ import {
 const STATUS_STYLES = {
     published: { label: 'Published', bg: '#ECFDF3', color: '#067647', dot: '#12B76A' },
     draft: { label: 'Draft', bg: '#FFFAEB', color: '#B54708', dot: '#F79009' },
+    pending_review: { label: 'Pending Review', bg: '#EEF2FF', color: '#3730A3', dot: '#4F46E5' },
     scheduled: { label: 'Scheduled', bg: '#F5F3FF', color: '#6941C6', dot: '#7C3AED' },
     archived: { label: 'Archived', bg: '#F2F4F7', color: '#344054', dot: '#667085' },
 };
@@ -190,6 +191,7 @@ export const BlogPostsModule = () => {
         { key: 'all', label: `All (${stats.total})` },
         { key: 'published', label: `Published (${stats.published})`, dot: '#12B76A' },
         { key: 'draft', label: `Draft (${stats.draft})`, dot: '#F79009' },
+        { key: 'pending_review', label: `Pending Review (${stats.pending_review || 0})`, dot: '#4F46E5' },
         { key: 'scheduled', label: `Scheduled (${stats.scheduled})`, dot: '#7C3AED' },
         { key: 'archived', label: `Archived (${stats.archived})`, dot: '#667085' },
     ];
@@ -515,11 +517,17 @@ export const BlogPostsModule = () => {
                                                 <Button size="xs" variant="outline" borderRadius="lg" onClick={() => handleDuplicate(post)}>
                                                     Duplicate
                                                 </Button>
-                                                {post.status === 'published' && (
-                                                    <Button as="a" href={`/blog/${post.slug}`} target="_blank" size="xs" variant="outline" borderRadius="lg">
-                                                        View Live
-                                                    </Button>
-                                                )}
+                                                <Button
+                                                    as="a"
+                                                    href={post.status === 'published' ? `/blog/${post.slug}` : `/blog/${post.slug}?preview=1`}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    size="xs"
+                                                    variant="outline"
+                                                    borderRadius="lg"
+                                                >
+                                                    {post.status === 'published' ? 'View Live' : 'Instant Preview'}
+                                                </Button>
                                                 {canDelete && (
                                                     <Button size="xs" variant="ghost" color="#F04438" onClick={() => handleDelete(post)}>
                                                         Delete
@@ -606,11 +614,17 @@ export const BlogPostsModule = () => {
                                         </Badge>
 
                                         <HStack gap={1.5}>
-                                            {post.status === 'published' && (
-                                                <Button as="a" href={`/blog/${post.slug}`} target="_blank" size="xs" variant="outline" borderRadius="lg">
-                                                    Preview
-                                                </Button>
-                                            )}
+                                            <Button
+                                                as="a"
+                                                href={post.status === 'published' ? `/blog/${post.slug}` : `/blog/${post.slug}?preview=1`}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                size="xs"
+                                                variant="outline"
+                                                borderRadius="lg"
+                                            >
+                                                {post.status === 'published' ? 'View Live' : 'Instant Preview'}
+                                            </Button>
                                             <Button size="xs" bg="#EFF6FF" color="#155EEF" borderRadius="lg" onClick={() => handleOpenEdit(post)}>
                                                 Edit
                                             </Button>

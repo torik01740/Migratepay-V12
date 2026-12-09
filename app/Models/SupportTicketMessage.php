@@ -15,16 +15,24 @@ class SupportTicketMessage extends Model
         'sender_id',
         'sender_type',
         'message',
+        'is_internal_note',
         'is_read_by_user',
         'is_read_by_admin',
         'attachment_path',
+        'attachment_name',
+        'attachment_mime',
+        'attachment_size',
+        'attachments',
     ];
 
     protected function casts(): array
     {
         return [
-            'is_read_by_user' => 'boolean',
-            'is_read_by_admin' => 'boolean',
+            'is_internal_note'  => 'boolean',
+            'is_read_by_user'   => 'boolean',
+            'is_read_by_admin'  => 'boolean',
+            'attachment_size'   => 'integer',
+            'attachments'       => 'array',
         ];
     }
 

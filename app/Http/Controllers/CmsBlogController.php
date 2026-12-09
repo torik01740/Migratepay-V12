@@ -80,21 +80,28 @@ class CmsBlogController extends Controller
     }
 
     /**
-     * Public SEO Blade Article View (/blog/{slug}).
+     * Public SEO Blade Article View (/blog/{slug}), supporting staff preview for drafts/pending review.
      */
-    public function publicBlogPage(string $slug): View
+    public function publicBlogPage(Request $request, string $slug): View
     {
         $this->promoteDueScheduledPosts();
 
-        $post = BlogPost::with('author:id,name,username,display_name')
-            ->published()
-            ->where('slug', $slug)
-            ->firstOrFail();
+        $canPreview = $request->boolean('preview') && Auth::check() && Auth::user()->isStaff();
 
-        $post->increment('views_count');
+        $query = BlogPost::with('author:id,name,username,display_name')->where('slug', $slug);
+        if (!$canPreview) {
+            $query->published();
+        }
+
+        $post = $query->firstOrFail();
+
+        if (!$canPreview && $post->status === 'published') {
+            $post->increment('views_count');
+        }
 
         return view('pages.blog-show', [
-            'post' => $post->fresh('author:id,name,username,display_name'),
+            'post'      => $post->fresh('author:id,name,username,display_name'),
+            'isPreview' => $canPreview,
         ]);
     }
 
@@ -235,11 +242,12 @@ class CmsBlogController extends Controller
                 'to'           => $paginated->lastItem() ?? 0,
             ],
             'stats' => [
-                'total'     => BlogPost::count(),
-                'published' => BlogPost::where('status', 'published')->count(),
-                'draft'     => BlogPost::where('status', 'draft')->count(),
-                'scheduled' => BlogPost::where('status', 'scheduled')->count(),
-                'archived'  => BlogPost::where('status', 'archived')->count(),
+                'total'          => BlogPost::count(),
+                'published'      => BlogPost::where('status', 'published')->count(),
+                'draft'          => BlogPost::where('status', 'draft')->count(),
+                'pending_review' => BlogPost::where('status', 'pending_review')->count(),
+                'scheduled'      => BlogPost::where('status', 'scheduled')->count(),
+                'archived'       => BlogPost::where('status', 'archived')->count(),
             ],
             'categories' => $categories,
             'authors'    => $authors,
@@ -343,7 +351,7 @@ class CmsBlogController extends Controller
     public function adminBlogBulk(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'action'   => 'required|in:publish,draft,archive,delete,category',
+            'action'   => 'required|in:publish,draft,pending_review,archive,delete,category',
             'ids'      => 'required|array|min:1',
             'ids.*'    => 'integer|exists:blog_posts,id',
             'category' => 'nullable|string|max:100',
@@ -357,11 +365,12 @@ class CmsBlogController extends Controller
         $query = BlogPost::whereIn('id', $validated['ids']);
 
         match ($action) {
-            'publish'  => $query->update(['status' => 'published', 'published_at' => now(), 'scheduled_at' => null]),
-            'draft'    => $query->update(['status' => 'draft', 'scheduled_at' => null]),
-            'archive'  => $query->update(['status' => 'archived']),
-            'category' => $query->update(['category' => trim((string) ($validated['category'] ?? 'General'))]),
-            'delete'   => $query->delete(),
+            'publish'        => $query->update(['status' => 'published', 'published_at' => now(), 'scheduled_at' => null]),
+            'draft'          => $query->update(['status' => 'draft', 'scheduled_at' => null]),
+            'pending_review' => $query->update(['status' => 'pending_review', 'scheduled_at' => null]),
+            'archive'        => $query->update(['status' => 'archived']),
+            'category'       => $query->update(['category' => trim((string) ($validated['category'] ?? 'General'))]),
+            'delete'         => $query->delete(),
         };
 
         AuditLogService::log('blog.bulk', "Bulk action '{$action}' on " . count($validated['ids']) . ' posts', 'BlogPost');
@@ -405,7 +414,7 @@ class CmsBlogController extends Controller
             'featured_image'     => 'nullable|string|max:500',
             'image_url'          => 'nullable|string|max:500',
             'featured_image_alt' => 'nullable|string|max:255',
-            'status'             => 'nullable|in:published,draft,scheduled,archived',
+            'status'             => 'nullable|in:published,draft,pending_review,scheduled,archived',
             'is_published'       => 'nullable|boolean',
             'meta_title'         => 'nullable|string|max:255',
             'meta_description'   => 'nullable|string|max:500',

@@ -7,6 +7,7 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\MfaService;
+use App\Services\StaffAccessService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -95,11 +96,17 @@ class AuthController extends Controller
             }
 
             $request->session()->put('auth.mfa_verified', true);
+            $request->session()->put('auth.token_version', (int) ($user->token_version ?? 1));
 
             $user->forceFill([
                 'last_login_at' => now(),
                 'last_login_ip' => $request->ip(),
             ])->save();
+
+            if ($user->isStaff()) {
+                StaffAccessService::syncActiveSession($user, $request);
+                StaffAccessService::recordActivity($user, 'staff.login', 'Authentication', User::class, $user->id, null, ['ip' => $request->ip()], 'success', $request);
+            }
 
             AuditLogService::log(
                 'auth.login_success',
@@ -108,15 +115,21 @@ class AuthController extends Controller
             );
 
             return response()->json([
-                'success'  => true,
-                'message'  => 'Login successful',
-                'user'     => $user,
-                'role'     => $user->role,
-                'redirect' => $user->isStaff() ? '/faitor' : '/dashboard',
+                'success'          => true,
+                'message'          => 'Login successful',
+                'user'             => $user,
+                'role'             => $user->role,
+                'effective_access' => $user->isStaff() ? StaffAccessService::getEffectiveAccess($user) : null,
+                'redirect'         => $user->isStaff() ? '/faitor' : '/dashboard',
             ]);
         }
 
         RateLimiter::hit($throttleKey, 300);
+
+        $attemptedUser = User::where('email', $credentials['email'])->first(['id', 'role', 'staff_code', 'name', 'staff_role_key', 'is_protected_master']);
+        if ($attemptedUser && $attemptedUser->isStaff()) {
+            StaffAccessService::recordActivity($attemptedUser, 'staff.login_failed', 'Authentication', User::class, $attemptedUser->id, null, ['email' => $credentials['email'], 'ip' => $request->ip()], 'failed', $request);
+        }
 
         AuditLogService::log(
             'auth.login_failed',
@@ -137,6 +150,13 @@ class AuthController extends Controller
     public function logout(Request $request): JsonResponse
     {
         if ($user = Auth::user()) {
+            if ($user->isStaff()) {
+                $sid = $request->hasSession() ? $request->session()->getId() : null;
+                if ($sid) {
+                    \App\Models\StaffSession::where('session_id', $sid)->update(['is_revoked' => true, 'revoked_at' => now()]);
+                }
+                StaffAccessService::recordActivity($user, 'staff.logout', 'Authentication', User::class, $user->id, null, ['ip' => $request->ip()], 'success', $request);
+            }
             AuditLogService::log('auth.logout', "User {$user->email} logged out", ['user_id' => $user->id, 'ip' => $request->ip()]);
         }
 
@@ -203,7 +223,18 @@ class AuthController extends Controller
 
         $request->session()->forget(['mfa.pending_user_id', 'mfa.pending_remember', 'mfa.pending_expires_at']);
         $request->session()->put('auth.mfa_verified', true);
+        $request->session()->put('auth.token_version', (int) ($user->token_version ?? 1));
         $request->session()->regenerate();
+
+        $user->forceFill([
+            'last_login_at' => now(),
+            'last_login_ip' => $request->ip(),
+        ])->save();
+
+        if ($user->isStaff()) {
+            StaffAccessService::syncActiveSession($user, $request);
+            StaffAccessService::recordActivity($user, 'staff.login_mfa', 'Authentication', User::class, $user->id, null, ['type' => $verification['type']], 'success', $request);
+        }
 
         AuditLogService::log(
             'auth.login_success_mfa',
@@ -349,11 +380,16 @@ class AuthController extends Controller
         }
 
         $user = User::find(Auth::id());
+        $userData = $user ? $user->toArray() : null;
+        if ($user && $user->isStaff() && $userData !== null) {
+            $userData['effective_access'] = StaffAccessService::getEffectiveAccess($user);
+        }
 
         return response()->json([
-            'success'    => true,
-            'user'       => $user,
-            'completion' => $user?->getProfileCompletion(),
+            'success'          => true,
+            'user'             => $userData,
+            'completion'       => $user?->getProfileCompletion(),
+            'effective_access' => $userData['effective_access'] ?? null,
         ]);
     }
 

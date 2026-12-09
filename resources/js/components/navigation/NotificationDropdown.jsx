@@ -43,6 +43,9 @@ function getNotificationMeta(type = '', relatedType = '') {
     if (t.includes('support') || t.includes('ticket')) {
         return { Icon: SupportIcon, bg: '#FFF7ED', color: '#EA580C', nav: 'Support' };
     }
+    if (t.includes('dispute') || t.includes('report')) {
+        return { Icon: DealsIcon, bg: '#FEF3F2', color: '#F04438', nav: 'Deals' };
+    }
     return { Icon: DealsIcon, bg: '#EFF6FF', color: '#1769FF', nav: 'Deals' };
 }
 

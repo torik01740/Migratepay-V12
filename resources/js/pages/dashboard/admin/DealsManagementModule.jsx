@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
     Box,
     Flex,
@@ -6,333 +6,866 @@ import {
     HStack,
     VStack,
     Text,
-    Heading,
     Button,
-    Badge,
     Input,
     Spinner,
+    Badge,
 } from '@chakra-ui/react';
-import { useAuth } from '../../../hooks/useAuth';
 import adminApi from '../../../services/adminApi';
-import authService from '../../../services/auth';
-import { PageHeader } from '../../../components/common/PageHeader';
-import { DashboardCard } from '../../../components/common/DashboardCard';
-import { EmptyState } from '../../../components/common/EmptyState';
 import { toaster } from '../../../components/feedback/toaster';
+import { MigratePayDateRangePicker } from '../../../components/common/MigratePayCalendar';
+import {
+    AdminKpiCard,
+    AdminHeroBanner,
+    StatusPill,
+    UserAvatarBadge,
+    formatMoney,
+    formatDateTime,
+    exportRowsToCsv,
+} from '../../../components/admin/AdminUiPrimitives';
 import {
     DealsIcon,
-    SecurityIcon,
-    AlertCircleIcon,
-    CloseIcon,
+    PlayIcon,
+    AlertTriangleIcon,
+    ClockIcon,
+    CheckCircleIcon,
+    DownloadIcon,
+    SearchIcon,
+    RefreshIcon,
+    FilterIcon,
+    EyeIcon,
+    MoreVerticalIcon,
+    SlidersIcon,
+    ChatIcon,
 } from '../../../components/common/Icons';
+import { DisputeWorkspacePage } from './DisputeWorkspacePage';
 
-export const DealsManagementModule = () => {
-    const { currency } = useAuth();
-    const [deals, setDeals] = useState([]);
+const DisputesHeroIllustration = () => (
+    <Box w="124px" h="88px" borderRadius="xl" overflow="hidden" bg="rgba(255,255,255,0.12)" borderWidth="1px" borderColor="whiteAlpha.300" p={1.5}>
+        <svg viewBox="0 0 140 96" width="100%" height="100%" fill="none">
+            <defs>
+                <linearGradient id="dspHeroBg" x1="0" y1="0" x2="140" y2="96" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#1E40AF" />
+                    <stop offset="100%" stopColor="#3B82F6" />
+                </linearGradient>
+            </defs>
+            <rect width="140" height="96" rx="12" fill="url(#dspHeroBg)" />
+            {/* Laptop / desk */}
+            <rect x="44" y="64" width="52" height="24" rx="5" fill="#0F172A" />
+            <rect x="52" y="69" width="36" height="3" rx="1.5" fill="#38BDF8" opacity="0.6" />
+            {/* Support specialist silhouette with headset */}
+            <path d="M22 92C22 76 34 68 48 68C62 68 72 76 72 92" fill="#1D4ED8" />
+            <circle cx="46" cy="44" r="14" fill="#FDE68A" />
+            <path d="M32 42C32 33 38 28 46 28C54 28 60 33 60 42" stroke="#1E293B" strokeWidth="4" strokeLinecap="round" />
+            <circle cx="32" cy="45" r="4" fill="#1E293B" />
+            <path d="M32 47C34 54 40 55 46 54" stroke="#1E293B" strokeWidth="2.5" strokeLinecap="round" />
+            {/* Floating dispute message bubble */}
+            <rect x="72" y="20" width="52" height="30" rx="8" fill="#FFFFFF" opacity="0.96" />
+            <rect x="81" y="29" width="34" height="4" rx="2" fill="#155EEF" />
+            <rect x="81" y="37" width="24" height="4" rx="2" fill="#94A3B8" />
+            <path d="M78 50L72 56V46" fill="#FFFFFF" opacity="0.96" />
+        </svg>
+    </Box>
+);
+
+const ProjectThumbBadge = ({ category }) => {
+    const label = String(category || 'Deal').slice(0, 2).toUpperCase();
+    return (
+        <Flex
+            w="38px"
+            h="38px"
+            borderRadius="xl"
+            bg="linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%)"
+            borderWidth="1px"
+            borderColor="#BFDBFE"
+            color="#155EEF"
+            fontSize="11px"
+            fontWeight="900"
+            align="center"
+            justify="center"
+            flexShrink={0}
+        >
+            {label}
+        </Flex>
+    );
+};
+
+export const DealsManagementModule = ({ initialSubId = null, onNavigate = null }) => {
+    const [summary, setSummary] = useState({
+        total_deals: 0,
+        ongoing_deals: 0,
+        active_disputes: 0,
+        awaiting_response: 0,
+        resolved_disputes: 0,
+    });
+    const [rows, setRows] = useState([]);
+    const [staff, setStaff] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [filter, setFilter] = useState('All');
-    const [selectedDeal, setSelectedDeal] = useState(null);
-    const [processing, setProcessing] = useState(false);
+    const [pagination, setPagination] = useState({ total: 0, per_page: 10, current_page: 1, last_page: 1 });
 
-    const fetchDeals = async () => {
+    // Filters matching approved Disputes & Deals design + full case filters
+    const [search, setSearch] = useState('');
+    const [dealStatus, setDealStatus] = useState('all');
+    const [disputeStatus, setDisputeStatus] = useState('all');
+    const [dateFrom, setDateFrom] = useState('');
+    const [dateTo, setDateTo] = useState('');
+    const [datePreset, setDatePreset] = useState('custom');
+    const [priority, setPriority] = useState('all');
+    const [assignedTo, setAssignedTo] = useState('all');
+    const [unreadOnly, setUnreadOnly] = useState(false);
+    const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+    const [page, setPage] = useState(1);
+    const [perPage, setPerPage] = useState(10);
+
+    // Quick row menu + active Workspace view
+    const [openMenuId, setOpenMenuId] = useState(null);
+    const [workspaceTarget, setWorkspaceTarget] = useState(
+        initialSubId ? { id: Number(initialSubId), by: 'deal' } : null
+    );
+
+    useEffect(() => {
+        if (initialSubId) {
+            setWorkspaceTarget({ id: Number(initialSubId), by: 'deal' });
+        }
+    }, [initialSubId]);
+
+    const fetchDisputes = useCallback(async (customPage = page) => {
         setLoading(true);
         try {
-            const statusParam = filter === 'All' ? '' : filter.toLowerCase();
-            const data = await adminApi.getDeals(statusParam);
-            if (data.success && Array.isArray(data.deals)) {
-                setDeals(data.deals);
-                if (selectedDeal) {
-                    const updated = data.deals.find((d) => d.id === selectedDeal.id);
-                    if (updated) setSelectedDeal(updated);
-                }
+            const res = await adminApi.getDisputes({
+                search: search.trim() || undefined,
+                deal_status: dealStatus,
+                dispute_status: disputeStatus,
+                date_from: dateFrom || undefined,
+                date_to: dateTo || undefined,
+                priority,
+                assigned_to: assignedTo,
+                unread_only: unreadOnly ? '1' : undefined,
+                page: customPage,
+                per_page: perPage,
+            });
+            if (res?.success) {
+                setSummary(res.summary || {});
+                setRows(Array.isArray(res.rows) ? res.rows : []);
+                setStaff(Array.isArray(res.staff) ? res.staff : []);
+                setPagination(res.pagination || { total: 0, per_page: perPage, current_page: customPage, last_page: 1 });
             }
-        } catch (e) {
-            console.error('Failed to fetch deals:', e);
+        } catch (err) {
             toaster.create({
-                title: 'Error Loading Deals',
-                description: 'Unable to retrieve contracts from backend.',
+                title: 'Failed to Load Disputes & Deals',
+                description: err?.response?.data?.message || 'Unable to query platform deals and disputes.',
                 type: 'error',
             });
         } finally {
             setLoading(false);
         }
-    };
+    }, [search, dealStatus, disputeStatus, dateFrom, dateTo, priority, assignedTo, unreadOnly, page, perPage]);
 
     useEffect(() => {
-        fetchDeals();
-    }, [filter]);
-
-    const handleReleaseFunds = async (deal) => {
-        if (!window.confirm(`Disburse escrow funds of ${authService.formatCurrency(deal.seller_gets || deal.amount, currency)} to seller (${deal.seller?.email || deal.counterparty_email})?`)) {
-            return;
+        if (!workspaceTarget) {
+            fetchDisputes(page);
         }
+    }, [page, perPage, dealStatus, disputeStatus, priority, assignedTo, unreadOnly, dateFrom, dateTo, workspaceTarget]);
 
-        setProcessing(true);
-        try {
-            const data = await adminApi.approveDealFunds(deal.id);
-            if (data.success) {
-                toaster.create({
-                    title: 'Funds Disbursed',
-                    description: 'Escrow funds credited to seller account atomically.',
-                    type: 'success',
-                });
-                fetchDeals();
-            }
-        } catch (e) {
-            console.error(e);
-            toaster.create({
-                title: 'Disbursal Failed',
-                description: e.response?.data?.message || 'Server rejected escrow disbursal.',
-                type: 'error',
-            });
-        } finally {
-            setProcessing(false);
+    const handleResetFilters = () => {
+        setSearch('');
+        setDealStatus('all');
+        setDisputeStatus('all');
+        setDateFrom('');
+        setDateTo('');
+        setDatePreset('custom');
+        setPriority('all');
+        setAssignedTo('all');
+        setUnreadOnly(false);
+        setPage(1);
+    };
+
+    const handleExportCsv = () => {
+        exportRowsToCsv(
+            `migratepay-disputes-deals-${new Date().toISOString().slice(0, 10)}.csv`,
+            ['Deal ID', 'Dispute ID', 'Project', 'Category', 'Buyer', 'Seller', 'Amount', 'Deal Status', 'Dispute Status', 'Priority', 'Last Activity'],
+            rows.map((r) => [
+                r.deal_id,
+                r.dispute?.dispute_code || 'None',
+                r.title,
+                r.category,
+                `${r.buyer?.name || ''} (@${r.buyer?.username || ''})`,
+                `${r.seller?.name || ''} (@${r.seller?.username || ''})`,
+                r.amount,
+                r.deal_status,
+                r.dispute?.status || 'none',
+                r.dispute?.priority || '—',
+                r.last_activity || '',
+            ])
+        );
+        toaster.create({ title: 'Report Exported', description: `${rows.length} rows exported to CSV.`, type: 'success' });
+    };
+
+    const openRowWorkspace = (row) => {
+        setOpenMenuId(null);
+        if (row.dispute?.id) {
+            setWorkspaceTarget({ id: row.dispute.id, by: 'report' });
+        } else {
+            setWorkspaceTarget({ id: row.deal_pk, by: 'deal' });
         }
     };
 
+    if (workspaceTarget) {
+        return (
+            <DisputeWorkspacePage
+                targetId={workspaceTarget.id}
+                lookupBy={workspaceTarget.by}
+                onBack={() => {
+                    setWorkspaceTarget(null);
+                    fetchDisputes(page);
+                }}
+                onOpenUser={onNavigate ? (userId) => onNavigate('Users', userId) : undefined}
+                onOpenProject={onNavigate ? (dealId) => onNavigate('Projects', dealId) : undefined}
+                onUpdated={() => fetchDisputes(page)}
+            />
+        );
+    }
+
+    const total = Number(pagination.total || 0);
+    const startItem = total === 0 ? 0 : (pagination.current_page - 1) * pagination.per_page + 1;
+    const endItem = Math.min(total, pagination.current_page * pagination.per_page);
+
     return (
-        <Box>
-            <PageHeader
-                title="Platform Escrow Contracts & Disputes"
-                subtitle="Complete visibility over active, delivered, and disputed escrow contracts across all platform users."
+        <VStack align="stretch" gap={5}>
+            {/* Approved Blue Gradient Banner */}
+            <AdminHeroBanner
+                illustration={<DisputesHeroIllustration />}
+                title="Disputes & Deals"
+                subtitle="Manage deal disputes, support users and resolve issues efficiently."
                 actions={
                     <Button
                         size="sm"
-                        variant="outline"
-                        borderColor="gray.300"
-                        borderRadius="lg"
-                        onClick={fetchDeals}
+                        h="40px"
+                        px={4}
+                        bg="white"
+                        color="#101828"
+                        borderRadius="xl"
+                        fontWeight="800"
+                        fontSize="xs"
+                        boxShadow="0 4px 12px rgba(15, 23, 42, 0.14)"
+                        _hover={{ bg: '#F8FAFC' }}
+                        leftIcon={<DownloadIcon size={15} color="#155EEF" />}
+                        onClick={handleExportCsv}
                     >
-                        Refresh Contracts
+                        Export Report
                     </Button>
                 }
             />
 
-            {/* Filter Tabs */}
-            <DashboardCard mb={6}>
-                <HStack gap={2} wrap="wrap">
-                    {['All', 'Active', 'Disputed', 'Completed'].map((status) => (
-                        <Button
-                            key={status}
-                            size="sm"
-                            variant={filter === status ? 'solid' : 'outline'}
-                            bg={filter === status ? '#0A1128' : 'transparent'}
-                            color={filter === status ? 'white' : 'gray.600'}
-                            borderRadius="lg"
-                            onClick={() => setFilter(status)}
-                        >
-                            {status} Contracts
-                        </Button>
-                    ))}
-                </HStack>
-            </DashboardCard>
+            {/* 5 Distinct KPI Cards */}
+            <Grid templateColumns={{ base: 'repeat(1, 1fr)', sm: 'repeat(2, 1fr)', lg: 'repeat(5, 1fr)' }} gap={4}>
+                <AdminKpiCard
+                    label="Total Deals"
+                    value={Number(summary.total_deals || 0).toLocaleString()}
+                    subLabel="All recorded contracts"
+                    icon={<DealsIcon size={20} />}
+                    iconBg="#155EEF"
+                    gradient="linear-gradient(145deg, #EFF6FF 0%, #FFFFFF 82%)"
+                    borderColor="#DBEAFE"
+                    waveColor="#3B82F6"
+                    onClick={() => { setDealStatus('all'); setDisputeStatus('all'); setPage(1); }}
+                />
+                <AdminKpiCard
+                    label="Ongoing Deals"
+                    value={Number(summary.ongoing_deals || 0).toLocaleString()}
+                    subLabel="Active escrow flow"
+                    icon={<PlayIcon size={18} />}
+                    iconBg="#0EA5E9"
+                    gradient="linear-gradient(145deg, #F0F9FF 0%, #FFFFFF 82%)"
+                    borderColor="#BAE6FD"
+                    waveColor="#0EA5E9"
+                    onClick={() => { setDealStatus('ongoing'); setDisputeStatus('all'); setPage(1); }}
+                />
+                <AdminKpiCard
+                    label="Active Disputes"
+                    value={Number(summary.active_disputes || 0).toLocaleString()}
+                    subLabel="Open & under review"
+                    icon={<AlertTriangleIcon size={19} />}
+                    iconBg="#F04438"
+                    gradient="linear-gradient(145deg, #FEF3F2 0%, #FFFFFF 82%)"
+                    borderColor="#FECDCA"
+                    waveColor="#F04438"
+                    onClick={() => { setDealStatus('all'); setDisputeStatus('active'); setPage(1); }}
+                />
+                <AdminKpiCard
+                    label="Awaiting Response"
+                    value={Number(summary.awaiting_response || 0).toLocaleString()}
+                    subLabel="Pending party reply"
+                    icon={<ClockIcon size={19} />}
+                    iconBg="#7C3AED"
+                    gradient="linear-gradient(145deg, #F5F3FF 0%, #FFFFFF 82%)"
+                    borderColor="#DDD6FE"
+                    waveColor="#7C3AED"
+                    onClick={() => { setDealStatus('all'); setDisputeStatus('awaiting'); setPage(1); }}
+                />
+                <AdminKpiCard
+                    label="Resolved Disputes"
+                    value={Number(summary.resolved_disputes || 0).toLocaleString()}
+                    subLabel="Resolved & closed"
+                    icon={<CheckCircleIcon size={19} />}
+                    iconBg="#12B76A"
+                    gradient="linear-gradient(145deg, #ECFDF3 0%, #FFFFFF 82%)"
+                    borderColor="#ABEFC6"
+                    waveColor="#12B76A"
+                    onClick={() => { setDealStatus('all'); setDisputeStatus('resolved'); setPage(1); }}
+                />
+            </Grid>
 
-            {/* Contracts Table */}
-            <DashboardCard
-                title={`Escrow Deals (${deals.length})`}
-                subtitle="Authoritative audit of all platform agreements and cryptographic escrow locks."
+            {/* Filter & Search Bar Card */}
+            <Box
+                bg="white"
+                borderRadius="2xl"
+                borderWidth="1px"
+                borderColor="#E5EAF2"
+                p={4}
+                boxShadow="0 2px 8px rgba(15, 23, 42, 0.03)"
+            >
+                <Flex gap={3} align="flex-end" flexWrap="wrap">
+                    <Box flex="1 1 250px" minW="220px">
+                        <Text fontSize="11px" fontWeight="700" color="#667085" mb={1}>Search</Text>
+                        <Flex align="center" borderWidth="1px" borderColor="#D0D5DD" borderRadius="xl" px={3} h="38px" bg="#FFFFFF">
+                            <SearchIcon size={15} color="#667085" />
+                            <Input
+                                border="none"
+                                _focus={{ boxShadow: 'none' }}
+                                fontSize="xs"
+                                placeholder="Search by deal ID, project, buyer or seller..."
+                                value={search}
+                                onChange={(e) => setSearch(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        setPage(1);
+                                        fetchDisputes(1);
+                                    }
+                                }}
+                            />
+                        </Flex>
+                    </Box>
+
+                    <Box minW="140px">
+                        <Text fontSize="11px" fontWeight="700" color="#667085" mb={1}>Deal Status</Text>
+                        <select
+                            value={dealStatus}
+                            onChange={(e) => { setDealStatus(e.target.value); setPage(1); }}
+                            style={{
+                                height: '38px',
+                                borderRadius: '12px',
+                                border: '1px solid #D0D5DD',
+                                padding: '0 10px',
+                                fontSize: '12px',
+                                fontWeight: 700,
+                                color: '#101828',
+                                background: 'white',
+                                width: '100%',
+                            }}
+                        >
+                            <option value="all">All Deals</option>
+                            <option value="ongoing">Ongoing</option>
+                            <option value="buyer_review">Buyer Review</option>
+                            <option value="disputed">Disputed</option>
+                            <option value="completed">Completed</option>
+                            <option value="cancelled">Cancelled</option>
+                            <option value="awaiting_acceptance">Awaiting Acceptance</option>
+                        </select>
+                    </Box>
+
+                    <Box minW="160px">
+                        <Text fontSize="11px" fontWeight="700" color="#667085" mb={1}>Dispute Status</Text>
+                        <select
+                            value={disputeStatus}
+                            onChange={(e) => { setDisputeStatus(e.target.value); setPage(1); }}
+                            style={{
+                                height: '38px',
+                                borderRadius: '12px',
+                                border: '1px solid #D0D5DD',
+                                padding: '0 10px',
+                                fontSize: '12px',
+                                fontWeight: 700,
+                                color: '#101828',
+                                background: 'white',
+                                width: '100%',
+                            }}
+                        >
+                            <option value="all">All Status</option>
+                            <option value="active">Active Disputes</option>
+                            <option value="open">Open</option>
+                            <option value="under_review">Under Review</option>
+                            <option value="awaiting_buyer">Awaiting Buyer</option>
+                            <option value="awaiting_seller">Awaiting Seller</option>
+                            <option value="escalated">Escalated</option>
+                            <option value="resolved">Resolved</option>
+                            <option value="closed">Closed</option>
+                            <option value="none">No Dispute</option>
+                        </select>
+                    </Box>
+
+                    <Box>
+                        <Text fontSize="11px" fontWeight="700" color="#667085" mb={1}>Date Range</Text>
+                        <MigratePayDateRangePicker
+                            dateFrom={dateFrom}
+                            dateTo={dateTo}
+                            preset={datePreset}
+                            onApply={({ dateFrom: f, dateTo: t, preset: p }) => {
+                                setDateFrom(f);
+                                setDateTo(t);
+                                setDatePreset(p || 'custom');
+                                setPage(1);
+                            }}
+                            onClear={() => {
+                                setDateFrom('');
+                                setDateTo('');
+                                setDatePreset('custom');
+                                setPage(1);
+                            }}
+                            size="sm"
+                            h="38px"
+                            minW="210px"
+                            placeholder="Last 30 Days / Range"
+                        />
+                    </Box>
+
+                    <HStack gap={2}>
+                        <Button
+                            size="sm"
+                            h="38px"
+                            variant="outline"
+                            borderColor="#D0D5DD"
+                            borderRadius="xl"
+                            fontSize="xs"
+                            fontWeight="700"
+                            leftIcon={<SlidersIcon size={13} />}
+                            onClick={() => setShowAdvancedFilters((v) => !v)}
+                        >
+                            More
+                        </Button>
+                        <Button
+                            size="sm"
+                            h="38px"
+                            variant="outline"
+                            borderColor="#D0D5DD"
+                            borderRadius="xl"
+                            fontSize="xs"
+                            fontWeight="700"
+                            leftIcon={<RefreshIcon size={13} />}
+                            onClick={handleResetFilters}
+                        >
+                            Reset
+                        </Button>
+                        <Button
+                            size="sm"
+                            h="38px"
+                            bg="#155EEF"
+                            color="white"
+                            borderRadius="xl"
+                            fontSize="xs"
+                            fontWeight="800"
+                            px={4}
+                            _hover={{ bg: '#1D4ED8' }}
+                            leftIcon={<FilterIcon size={13} />}
+                            onClick={() => {
+                                setPage(1);
+                                fetchDisputes(1);
+                            }}
+                        >
+                            Filter
+                        </Button>
+                    </HStack>
+                </Flex>
+
+                {showAdvancedFilters && (
+                    <Flex mt={3} pt={3} borderTopWidth="1px" borderColor="#F1F5F9" gap={3} flexWrap="wrap" align="center">
+                        <Box minW="160px">
+                            <select
+                                value={priority}
+                                onChange={(e) => { setPriority(e.target.value); setPage(1); }}
+                                style={{
+                                    height: '34px',
+                                    borderRadius: '10px',
+                                    border: '1px solid #D0D5DD',
+                                    padding: '0 10px',
+                                    fontSize: '12px',
+                                    fontWeight: 600,
+                                    width: '100%',
+                                }}
+                            >
+                                <option value="all">All Priorities</option>
+                                <option value="urgent">Urgent</option>
+                                <option value="high">High</option>
+                                <option value="normal">Normal</option>
+                                <option value="low">Low</option>
+                            </select>
+                        </Box>
+
+                        <Box minW="180px">
+                            <select
+                                value={assignedTo}
+                                onChange={(e) => { setAssignedTo(e.target.value); setPage(1); }}
+                                style={{
+                                    height: '34px',
+                                    borderRadius: '10px',
+                                    border: '1px solid #D0D5DD',
+                                    padding: '0 10px',
+                                    fontSize: '12px',
+                                    fontWeight: 600,
+                                    width: '100%',
+                                }}
+                            >
+                                <option value="all">All Assigned Staff</option>
+                                <option value="unassigned">Unassigned Cases</option>
+                                {staff.map((st) => (
+                                    <option key={st.id} value={st.id}>{st.name}</option>
+                                ))}
+                            </select>
+                        </Box>
+
+                        <Button
+                            size="xs"
+                            h="34px"
+                            borderRadius="10px"
+                            variant={unreadOnly ? 'solid' : 'outline'}
+                            bg={unreadOnly ? '#155EEF' : 'white'}
+                            color={unreadOnly ? 'white' : '#344054'}
+                            borderColor="#D0D5DD"
+                            leftIcon={<ChatIcon size={13} />}
+                            onClick={() => { setUnreadOnly((u) => !u); setPage(1); }}
+                        >
+                            Unread Conversations Only
+                        </Button>
+                    </Flex>
+                )}
+            </Box>
+
+            {/* Main Table Card */}
+            <Box
+                bg="white"
+                borderRadius="2xl"
+                borderWidth="1px"
+                borderColor="#E5EAF2"
+                boxShadow="0 2px 10px rgba(15, 23, 42, 0.04)"
+                overflow="hidden"
             >
                 {loading ? (
-                    <Flex justify="center" py={12}>
-                        <Spinner size="lg" color="#1769FF" />
+                    <Flex justify="center" align="center" py={16} gap={3}>
+                        <Spinner color="#155EEF" />
+                        <Text fontSize="sm" color="#667085" fontWeight="600">Loading platform deals &amp; disputes...</Text>
                     </Flex>
-                ) : deals.length === 0 ? (
-                    <EmptyState
-                        title="No Contracts Found"
-                        description={`There are currently no ${filter.toLowerCase()} escrow deals in the platform.`}
-                    />
+                ) : rows.length === 0 ? (
+                    <Flex direction="column" align="center" py={14} px={6} textAlign="center" gap={2}>
+                        <Flex w="52px" h="52px" borderRadius="full" bg="#EFF6FF" color="#155EEF" align="center" justify="center" mb={1}>
+                            <DealsIcon size={24} />
+                        </Flex>
+                        <Text fontSize="md" fontWeight="800" color="#101828">No matching deals or disputes found</Text>
+                        <Text fontSize="xs" color="#667085" maxW="420px">
+                            Adjust your search terms or filter selections to inspect active deals and open dispute cases.
+                        </Text>
+                        <Button size="xs" mt={2} variant="outline" onClick={handleResetFilters}>Clear All Filters</Button>
+                    </Flex>
                 ) : (
                     <Box overflowX="auto">
-                        <Box as="table" w="100%" textAlign="left" style={{ borderCollapse: 'collapse' }}>
-                            <Box as="thead" bg="gray.50" borderBottomWidth="1px" borderColor="gray.200">
-                                <Box as="tr">
-                                    <Box as="th" p={3} fontSize="2xs" fontWeight="700" color="gray.500" textTransform="uppercase">
-                                        Contract & Title
-                                    </Box>
-                                    <Box as="th" p={3} fontSize="2xs" fontWeight="700" color="gray.500" textTransform="uppercase">
-                                        Parties
-                                    </Box>
-                                    <Box as="th" p={3} fontSize="2xs" fontWeight="700" color="gray.500" textTransform="uppercase">
-                                        Amount & Escrow
-                                    </Box>
-                                    <Box as="th" p={3} fontSize="2xs" fontWeight="700" color="gray.500" textTransform="uppercase">
-                                        Status
-                                    </Box>
-                                    <Box as="th" p={3} fontSize="2xs" fontWeight="700" color="gray.500" textTransform="uppercase" textAlign="right">
-                                        Actions
-                                    </Box>
-                                </Box>
-                            </Box>
-                            <Box as="tbody">
-                                {deals.map((deal) => (
-                                    <Box as="tr" key={deal.id} borderBottomWidth="1px" borderColor="gray.100" _hover={{ bg: 'gray.50' }}>
-                                        <Box as="td" p={3}>
-                                            <Text fontSize="xs" fontWeight="700" color="#0A1128">
-                                                {deal.title}
-                                            </Text>
-                                            <Text fontSize="2xs" color="gray.500" fontFamily="mono">
-                                                {deal.deal_id || `DL-${deal.id}`}
-                                            </Text>
-                                            <Text fontSize="2xs" color="gray.400">
-                                                {new Date(deal.created_at).toLocaleDateString()}
-                                            </Text>
-                                        </Box>
-                                        <Box as="td" p={3}>
-                                            <Text fontSize="2xs" color="gray.700">
-                                                <strong>Initiator:</strong> {deal.initiator?.email || 'N/A'} ({deal.initiator_role || 'buyer'})
-                                            </Text>
-                                            <Text fontSize="2xs" color="gray.700">
-                                                <strong>Counterparty:</strong> {deal.counterparty?.email || deal.counterparty_email}
-                                            </Text>
-                                        </Box>
-                                        <Box as="td" p={3}>
-                                            <Text fontSize="xs" fontWeight="800" color="#006A4E">
-                                                {authService.formatCurrency(deal.amount, currency)}
-                                            </Text>
-                                            <Text fontSize="2xs" color="gray.500">
-                                                Seller Gets: {authService.formatCurrency(deal.seller_gets || deal.amount, currency)}
-                                            </Text>
-                                            <Text fontSize="2xs" color="gray.400">
-                                                Fee: {authService.formatCurrency(deal.charge_total || 0, currency)}
-                                            </Text>
-                                        </Box>
-                                        <Box as="td" p={3}>
-                                            <Badge
-                                                colorPalette={
-                                                    deal.status === 'completed'
-                                                        ? 'green'
-                                                        : deal.status === 'disputed'
-                                                        ? 'red'
-                                                        : deal.status === 'active'
-                                                        ? 'blue'
-                                                        : 'orange'
-                                                }
-                                                variant="solid"
-                                                fontSize="2xs"
-                                                textTransform="uppercase"
-                                            >
-                                                {deal.status}
-                                            </Badge>
-                                        </Box>
-                                        <Box as="td" p={3} textAlign="right">
-                                            <HStack gap={2} justify="flex-end">
-                                                <Button
-                                                    size="xs"
-                                                    variant="outline"
-                                                    borderColor="gray.300"
-                                                    borderRadius="md"
-                                                    onClick={() => setSelectedDeal(deal)}
-                                                >
-                                                    Inspect
-                                                </Button>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1040px' }}>
+                            <thead>
+                                <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E5EAF2' }}>
+                                    {['Deal ID', 'Project', 'Buyer', 'Seller', 'Amount', 'Deal Status', 'Dispute Status', 'Last Activity', 'Actions'].map((col) => (
+                                        <th
+                                            key={col}
+                                            style={{
+                                                padding: '13px 16px',
+                                                textAlign: 'left',
+                                                fontSize: '12px',
+                                                fontWeight: 800,
+                                                color: '#344054',
+                                                whiteSpace: 'nowrap',
+                                            }}
+                                        >
+                                            {col}
+                                        </th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {rows.map((row) => {
+                                    const dispStatus = row.dispute?.status || 'none';
+                                    const hasActiveDispute = row.dispute?.id && !['resolved', 'closed', 'none'].includes(String(dispStatus).toLowerCase());
+                                    return (
+                                        <tr
+                                            key={row.deal_pk}
+                                            style={{
+                                                borderBottom: '1px solid #F1F5F9',
+                                                transition: 'background 0.14s ease',
+                                            }}
+                                            onMouseEnter={(e) => { e.currentTarget.style.background = '#F8FAFC'; }}
+                                            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+                                        >
+                                            <td style={{ padding: '14px 16px', whiteSpace: 'nowrap' }}>
+                                                <HStack gap={3}>
+                                                    <ProjectThumbBadge category={row.category} />
+                                                    <Box>
+                                                        <Text fontSize="xs" fontWeight="900" color="#101828">#{row.deal_id}</Text>
+                                                        {row.dispute?.dispute_code && (
+                                                            <Text fontSize="10.5px" fontWeight="700" color="#F04438">{row.dispute.dispute_code}</Text>
+                                                        )}
+                                                    </Box>
+                                                </HStack>
+                                            </td>
 
-                                                {deal.status !== 'completed' && (
+                                            <td style={{ padding: '14px 16px', maxWidth: '210px' }}>
+                                                <Text fontSize="xs" fontWeight="800" color="#101828" noOfLines={1}>
+                                                    {row.title}
+                                                </Text>
+                                                <Text fontSize="11px" color="#667085" noOfLines={1}>
+                                                    {row.category || 'Standard Escrow'}
+                                                </Text>
+                                            </td>
+
+                                            <td style={{ padding: '14px 16px' }}>
+                                                <HStack gap={2.5}>
+                                                    <UserAvatarBadge name={row.buyer?.name} photo={row.buyer?.avatar} size="32px" />
+                                                    <Box minW={0}>
+                                                        <Text fontSize="xs" fontWeight="800" color="#101828" noOfLines={1}>
+                                                            {row.buyer?.name || 'Unlinked'}
+                                                        </Text>
+                                                        <Text fontSize="11px" color="#667085" noOfLines={1}>
+                                                            @{row.buyer?.username || 'user'}
+                                                        </Text>
+                                                    </Box>
+                                                </HStack>
+                                            </td>
+
+                                            <td style={{ padding: '14px 16px' }}>
+                                                <HStack gap={2.5}>
+                                                    <UserAvatarBadge name={row.seller?.name} photo={row.seller?.avatar} size="32px" />
+                                                    <Box minW={0}>
+                                                        <Text fontSize="xs" fontWeight="800" color="#101828" noOfLines={1}>
+                                                            {row.seller?.name || 'Unlinked'}
+                                                        </Text>
+                                                        <Text fontSize="11px" color="#667085" noOfLines={1}>
+                                                            {row.seller?.username ? `@${row.seller.username}` : row.seller?.email}
+                                                        </Text>
+                                                    </Box>
+                                                </HStack>
+                                            </td>
+
+                                            <td style={{ padding: '14px 16px', whiteSpace: 'nowrap' }}>
+                                                <Text fontSize="xs" fontWeight="900" color="#101828">
+                                                    {formatMoney(row.amount)}
+                                                </Text>
+                                            </td>
+
+                                            <td style={{ padding: '14px 16px', whiteSpace: 'nowrap' }}>
+                                                <StatusPill status={row.deal_status} />
+                                            </td>
+
+                                            <td style={{ padding: '14px 16px', whiteSpace: 'nowrap' }}>
+                                                <HStack gap={1.5}>
+                                                    <StatusPill
+                                                        status={dispStatus}
+                                                        label={
+                                                            !row.dispute?.id
+                                                                ? 'None'
+                                                                : String(dispStatus)
+                                                                      .replace(/_/g, ' ')
+                                                                      .replace(/\b\w/g, (m) => m.toUpperCase())
+                                                        }
+                                                    />
+                                                    {Number(row.dispute?.unread_admin_count || 0) > 0 && (
+                                                        <Badge bg="#155EEF" color="white" borderRadius="full" fontSize="10px" px={1.5}>
+                                                            {row.dispute.unread_admin_count}
+                                                        </Badge>
+                                                    )}
+                                                </HStack>
+                                            </td>
+
+                                            <td style={{ padding: '14px 16px', whiteSpace: 'nowrap' }}>
+                                                <Text fontSize="11.5px" fontWeight="600" color="#475467">
+                                                    {formatDateTime(row.last_activity)}
+                                                </Text>
+                                                {row.dispute?.assigned_name && (
+                                                    <Text fontSize="10.5px" color="#667085">
+                                                        Agent: {row.dispute.assigned_name}
+                                                    </Text>
+                                                )}
+                                            </td>
+
+                                            <td style={{ padding: '14px 16px', whiteSpace: 'nowrap', position: 'relative' }}>
+                                                <HStack gap={1.5}>
                                                     <Button
                                                         size="xs"
-                                                        colorPalette="green"
-                                                        variant="subtle"
-                                                        loading={processing}
-                                                        onClick={() => handleReleaseFunds(deal)}
+                                                        h="30px"
+                                                        px={3}
+                                                        variant="outline"
+                                                        borderColor={hasActiveDispute ? '#B2DDFF' : '#D0D5DD'}
+                                                        bg={hasActiveDispute ? '#EFF8FF' : 'white'}
+                                                        color={hasActiveDispute ? '#155EEF' : '#344054'}
+                                                        borderRadius="lg"
+                                                        fontWeight="800"
+                                                        leftIcon={<EyeIcon size={13} />}
+                                                        onClick={() => openRowWorkspace(row)}
                                                     >
-                                                        Release Escrow
+                                                        {row.dispute?.id ? 'Manage' : 'View'}
                                                     </Button>
-                                                )}
-                                            </HStack>
-                                        </Box>
-                                    </Box>
-                                ))}
-                            </Box>
-                        </Box>
+
+                                                    <Box position="relative">
+                                                        <Button
+                                                            size="xs"
+                                                            h="30px"
+                                                            w="28px"
+                                                            p={0}
+                                                            variant="ghost"
+                                                            color="#667085"
+                                                            onClick={() => setOpenMenuId((cur) => (cur === row.deal_pk ? null : row.deal_pk))}
+                                                            aria-label="More deal actions"
+                                                        >
+                                                            <MoreVerticalIcon size={14} />
+                                                        </Button>
+
+                                                        {openMenuId === row.deal_pk && (
+                                                            <Box
+                                                                position="absolute"
+                                                                right={0}
+                                                                top="34px"
+                                                                w="190px"
+                                                                bg="white"
+                                                                borderWidth="1px"
+                                                                borderColor="#E2E8F0"
+                                                                borderRadius="xl"
+                                                                boxShadow="lg"
+                                                                zIndex={30}
+                                                                py={1.5}
+                                                            >
+                                                                <Box
+                                                                    as="button"
+                                                                    w="100%"
+                                                                    textAlign="left"
+                                                                    px={3}
+                                                                    py={2}
+                                                                    fontSize="xs"
+                                                                    fontWeight="700"
+                                                                    color="#101828"
+                                                                    _hover={{ bg: '#F8FAFC' }}
+                                                                    onClick={() => openRowWorkspace(row)}
+                                                                >
+                                                                    {row.dispute?.id ? 'Open Dispute Workspace' : 'Inspect Deal Case'}
+                                                                </Box>
+                                                                {onNavigate && (
+                                                                    <Box
+                                                                        as="button"
+                                                                        w="100%"
+                                                                        textAlign="left"
+                                                                        px={3}
+                                                                        py={2}
+                                                                        fontSize="xs"
+                                                                        fontWeight="700"
+                                                                        color="#344054"
+                                                                        _hover={{ bg: '#F8FAFC' }}
+                                                                        onClick={() => {
+                                                                            setOpenMenuId(null);
+                                                                            onNavigate('Projects', row.deal_pk);
+                                                                        }}
+                                                                    >
+                                                                        View Project Submission
+                                                                    </Box>
+                                                                )}
+                                                                {onNavigate && row.buyer?.id && (
+                                                                    <Box
+                                                                        as="button"
+                                                                        w="100%"
+                                                                        textAlign="left"
+                                                                        px={3}
+                                                                        py={2}
+                                                                        fontSize="xs"
+                                                                        fontWeight="700"
+                                                                        color="#344054"
+                                                                        _hover={{ bg: '#F8FAFC' }}
+                                                                        onClick={() => {
+                                                                            setOpenMenuId(null);
+                                                                            onNavigate('Users', row.buyer.id);
+                                                                        }}
+                                                                    >
+                                                                        Inspect Buyer Profile
+                                                                    </Box>
+                                                                )}
+                                                            </Box>
+                                                        )}
+                                                    </Box>
+                                                </HStack>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
                     </Box>
                 )}
-            </DashboardCard>
 
-            {/* Inspect Deal Modal */}
-            {selectedDeal && (
-                <Box
-                    position="fixed"
-                    top={0}
-                    left={0}
-                    right={0}
-                    bottom={0}
-                    bg="blackAlpha.600"
-                    zIndex={1000}
-                    display="flex"
-                    alignItems="center"
-                    justifyContent="center"
-                    p={4}
+                {/* Pagination Footer */}
+                <Flex
+                    px={5}
+                    py={3.5}
+                    borderTopWidth="1px"
+                    borderColor="#F1F5F9"
+                    justify="space-between"
+                    align="center"
+                    flexWrap="wrap"
+                    gap={3}
+                    bg="#FCFCFD"
                 >
-                    <Box bg="white" borderRadius="2xl" maxW="600px" w="100%" p={6} shadow="2xl">
-                        <Flex justify="space-between" align="center" mb={4}>
-                            <Heading size="md" color="#0A1128">
-                                Contract Inspection: {selectedDeal.title}
-                            </Heading>
-                            <Button size="sm" variant="ghost" onClick={() => setSelectedDeal(null)}>
-                                <CloseIcon size={18} />
-                            </Button>
-                        </Flex>
+                    <Text fontSize="xs" color="#475467" fontWeight="600">
+                        Showing {startItem} to {endItem} of {total} deals
+                    </Text>
 
-                        <VStack gap={4} align="stretch">
-                            <Grid templateColumns="repeat(2, 1fr)" gap={3} p={3} bg="gray.50" borderRadius="lg">
-                                <Box>
-                                    <Text fontSize="2xs" color="gray.500" fontWeight="700">CONTRACT REF</Text>
-                                    <Text fontSize="xs" fontWeight="700" fontFamily="mono">{selectedDeal.deal_id || `DL-${selectedDeal.id}`}</Text>
-                                </Box>
-                                <Box>
-                                    <Text fontSize="2xs" color="gray.500" fontWeight="700">STATUS</Text>
-                                    <Badge colorPalette="blue" textTransform="uppercase">{selectedDeal.status}</Badge>
-                                </Box>
-                                <Box>
-                                    <Text fontSize="2xs" color="gray.500" fontWeight="700">CONTRACT AMOUNT</Text>
-                                    <Text fontSize="sm" fontWeight="800" color="#006A4E">
-                                        {authService.formatCurrency(selectedDeal.amount, currency)}
-                                    </Text>
-                                </Box>
-                                <Box>
-                                    <Text fontSize="2xs" color="gray.500" fontWeight="700">ESCROW FEE</Text>
-                                    <Text fontSize="xs">{authService.formatCurrency(selectedDeal.charge_total || 0, currency)}</Text>
-                                </Box>
-                            </Grid>
-
-                            {selectedDeal.description && (
-                                <Box p={3} borderWidth="1px" borderColor="gray.200" borderRadius="lg">
-                                    <Text fontSize="2xs" color="gray.500" fontWeight="700">CONTRACT DESCRIPTION & TERMS</Text>
-                                    <Text fontSize="xs" color="gray.700" mt={1}>{selectedDeal.description}</Text>
-                                </Box>
-                            )}
-
-                            {selectedDeal.workspace && (
-                                <Box p={3} bg="blue.50" borderRadius="lg">
-                                    <Text fontSize="2xs" color="blue.700" fontWeight="700">WORKSPACE DELIVERABLES NOTE</Text>
-                                    <Text fontSize="xs" color="blue.900" mt={1}>{selectedDeal.workspace}</Text>
-                                </Box>
-                            )}
-                        </VStack>
-
-                        <Flex justify="space-between" mt={6}>
-                            <Button size="sm" variant="outline" onClick={() => setSelectedDeal(null)}>
-                                Close
-                            </Button>
-
-                            {selectedDeal.status !== 'completed' && (
-                                <Button
-                                    size="sm"
-                                    bg="#10B981"
-                                    color="white"
-                                    _hover={{ bg: '#059669' }}
-                                    loading={processing}
-                                    onClick={() => handleReleaseFunds(selectedDeal)}
-                                >
-                                    Disburse Held Escrow to Seller
-                                </Button>
-                            )}
-                        </Flex>
-                    </Box>
-                </Box>
-            )}
-        </Box>
+                    <HStack gap={2} align="center">
+                        <Button
+                            size="xs"
+                            variant="outline"
+                            borderColor="#D0D5DD"
+                            isDisabled={pagination.current_page <= 1}
+                            onClick={() => setPage((p) => Math.max(1, p - 1))}
+                        >
+                            &lt;
+                        </Button>
+                        <Button
+                            size="xs"
+                            bg="#155EEF"
+                            color="white"
+                            minW="28px"
+                            _hover={{ bg: '#1D4ED8' }}
+                        >
+                            {pagination.current_page}
+                        </Button>
+                        <Text fontSize="xs" color="#667085">/ {pagination.last_page}</Text>
+                        <Button
+                            size="xs"
+                            variant="outline"
+                            borderColor="#D0D5DD"
+                            isDisabled={pagination.current_page >= pagination.last_page}
+                            onClick={() => setPage((p) => Math.min(pagination.last_page, p + 1))}
+                        >
+                            &gt;
+                        </Button>
+                        <select
+                            value={perPage}
+                            onChange={(e) => { setPerPage(Number(e.target.value)); setPage(1); }}
+                            style={{
+                                height: '28px',
+                                borderRadius: '8px',
+                                border: '1px solid #D0D5DD',
+                                padding: '0 8px',
+                                fontSize: '12px',
+                                fontWeight: 700,
+                            }}
+                        >
+                            {[10, 25, 50].map((n) => (
+                                <option key={n} value={n}>{n} / page</option>
+                            ))}
+                        </select>
+                    </HStack>
+                </Flex>
+            </Box>
+        </VStack>
     );
 };
-
-export default DealsManagementModule;
-

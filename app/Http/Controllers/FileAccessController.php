@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Deal;
 use App\Models\Deposit;
+use App\Models\DisputeMessage;
 use App\Models\SupportTicketMessage;
 use App\Models\User;
 use App\Services\AuditLogService;
@@ -65,22 +66,49 @@ class FileAccessController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthorized file access.'], 403);
         }
 
-        if (empty($message->attachment_path)) {
+        if ($message->is_internal_note && !$user->isStaff()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized note attachment access.'], 403);
+        }
+
+        $idx = $request->query('index');
+        $targetPath = null;
+        $downloadName = null;
+
+        if ($idx !== null && is_array($message->attachments) && isset($message->attachments[(int) $idx])) {
+            $item = $message->attachments[(int) $idx];
+            $targetPath = $item['path'] ?? null;
+            $downloadName = $item['original_name'] ?? null;
+        } elseif (!empty($message->attachment_path)) {
+            $targetPath = $message->attachment_path;
+            $downloadName = $message->attachment_name;
+        } elseif (is_array($message->attachments) && !empty($message->attachments[0]['path'])) {
+            $targetPath = $message->attachments[0]['path'];
+            $downloadName = $message->attachments[0]['original_name'] ?? null;
+        }
+
+        if (empty($targetPath)) {
             return response()->json(['success' => false, 'message' => 'Attachment not found.'], 404);
         }
 
-        $filename = basename($message->attachment_path);
+        $filename = basename($targetPath);
         $path = 'support_attachments/' . $filename;
+        $rawSafe = (!str_contains($targetPath, '..') && !str_starts_with($targetPath, '/')) ? $targetPath : null;
 
         $disk = Storage::disk('private');
-        if (!$disk->exists($path)) {
-            if (Storage::disk('local')->exists($path)) {
+        if ($rawSafe && $disk->exists($rawSafe)) {
+            $path = $rawSafe;
+        } elseif (!$disk->exists($path)) {
+            if ($rawSafe && Storage::disk('local')->exists($rawSafe)) {
+                $disk = Storage::disk('local');
+                $path = $rawSafe;
+            } elseif (Storage::disk('local')->exists($path)) {
                 $disk = Storage::disk('local');
             } else {
                 return response()->json(['success' => false, 'message' => 'Physical file not found.'], 404);
             }
         }
 
+        $outName = $downloadName ? basename($downloadName) : $filename;
         $headers = [
             'Cache-Control' => 'private, no-cache, no-store, must-revalidate',
             'Pragma' => 'no-cache',
@@ -88,10 +116,62 @@ class FileAccessController extends Controller
         ];
 
         if ($request->boolean('download')) {
-            return $disk->download($path, $filename, $headers);
+            return $disk->download($path, $outName, $headers);
         }
 
-        return $disk->response($path, $filename, $headers);
+        return $disk->response($path, $outName, $headers);
+    }
+
+    /**
+     * Stream authorized dispute evidence attachment from private disk.
+     */
+    public function streamDisputeAttachment(Request $request, DisputeMessage $message): Response
+    {
+        $user = $request->user();
+        $deal = $message->deal;
+
+        if (
+            !$deal ||
+            !$user ||
+            (!$user->isStaff() && $user->id !== $deal->initiator_id && $user->id !== $deal->counterparty_id)
+        ) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized evidence access.'], 403);
+        }
+
+        if ($message->is_internal_note && !$user->isStaff()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized internal evidence access.'], 403);
+        }
+
+        $index = max(0, (int) $request->query('index', 0));
+        $attachments = is_array($message->attachments) ? $message->attachments : [];
+        $item = $attachments[$index] ?? null;
+
+        if (!$item || empty($item['path'])) {
+            return response()->json(['success' => false, 'message' => 'Evidence file not found.'], 404);
+        }
+
+        $rawPath = str_replace('\\', '/', (string) $item['path']);
+        if (str_contains($rawPath, '..') || str_starts_with($rawPath, '/')) {
+            return response()->json(['success' => false, 'message' => 'Invalid file path.'], 400);
+        }
+
+        $disk = Storage::disk($item['disk'] ?? 'private');
+        if (!$disk->exists($rawPath)) {
+            return response()->json(['success' => false, 'message' => 'Physical evidence file not found.'], 404);
+        }
+
+        $outName = basename((string) ($item['original_name'] ?? $rawPath));
+        $headers = [
+            'Cache-Control' => 'private, no-cache, no-store, must-revalidate',
+            'Pragma' => 'no-cache',
+            'X-Content-Type-Options' => 'nosniff',
+        ];
+
+        if ($request->boolean('download')) {
+            return $disk->download($rawPath, $outName, $headers);
+        }
+
+        return $disk->response($rawPath, $outName, $headers);
     }
 
     /**
@@ -219,6 +299,11 @@ class FileAccessController extends Controller
         if ($type === 'support_attachment') {
             $message = SupportTicketMessage::findOrFail($id);
             return $this->streamSupportAttachment($request, $message);
+        }
+
+        if ($type === 'dispute_attachment') {
+            $message = DisputeMessage::findOrFail($id);
+            return $this->streamDisputeAttachment($request, $message);
         }
 
         if ($type === 'kyc') {

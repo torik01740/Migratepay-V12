@@ -20,6 +20,7 @@ class User extends Authenticatable
      */
     protected $fillable = [
         'user_id_string',
+        'staff_code',
         'name',
         'display_name',
         'email',
@@ -40,6 +41,12 @@ class User extends Authenticatable
         'wallet_balance',
         'status',
         'role',
+        'staff_role_key',
+        'is_protected_master',
+        'staff_responsibilities',
+        'staff_permissions',
+        'token_version',
+        'session_invalidated_at',
         'remember_token',
         'username',
         'headline',
@@ -76,6 +83,9 @@ class User extends Authenticatable
         'show_email_publicly',
         'show_online_status',
         'last_seen_at',
+        'last_login_at',
+        'last_login_ip',
+        'staff_created_by',
     ];
 
     /**
@@ -121,6 +131,12 @@ class User extends Authenticatable
             'show_email_publicly' => 'boolean',
             'show_online_status' => 'boolean',
             'last_seen_at' => 'datetime',
+            'last_login_at' => 'datetime',
+            'is_protected_master' => 'boolean',
+            'staff_responsibilities' => 'array',
+            'staff_permissions' => 'array',
+            'token_version' => 'integer',
+            'session_invalidated_at' => 'datetime',
         ];
     }
 
@@ -137,7 +153,8 @@ class User extends Authenticatable
      */
     public function isAdmin(): bool
     {
-        return strtolower((string)$this->role) === 'admin';
+        $role = strtolower(str_replace(['_', ' '], '-', (string)$this->role));
+        return in_array($role, ['admin', 'superadmin', 'master-controller'], true);
     }
 
     /**
@@ -146,7 +163,26 @@ class User extends Authenticatable
     public function isStaff(): bool
     {
         $role = strtolower(str_replace(['_', ' '], '-', (string)$this->role));
-        return in_array($role, ['admin', 'co-admin', 'editorial', 'editorial-team', 'support', 'support-team'], true);
+        return in_array($role, [
+            'master-controller',
+            'superadmin',
+            'admin',
+            'co-admin',
+            'manager',
+            'editorial',
+            'editorial-team',
+            'support',
+            'support-team',
+            'support-agent',
+        ], true);
+    }
+
+    /**
+     * Check granular responsibility group permission via StaffAccessService.
+     */
+    public function hasAreaPermission(string $area, string $action = 'view'): bool
+    {
+        return \App\Services\StaffAccessService::hasPermission($this, $area, $action);
     }
 
     /**

@@ -379,14 +379,28 @@
                 </ul>
             </div>
 
-            <!-- Legal & Trust -->
+            <!-- Legal & Trust (Dynamically synced with published Footer Menu, safe fallback) -->
+            @php
+                $__publicMenus = \App\Http\Controllers\Admin\AdminNavigationMenuController::resolvePublicMenus();
+                $__footerMenuItems = $__publicMenus['footer']['items'] ?? [];
+            @endphp
             <div>
-                <h4 class="pf-col-title">Legal</h4>
+                <h4 class="pf-col-title">{{ !empty($__publicMenus['footer']['name']) ? $__publicMenus['footer']['name'] : 'Legal' }}</h4>
                 <ul class="pf-links">
-                    <li><a href="/terms-and-conditions">Terms of Service</a></li>
-                    <li><a href="/privacy-policy">Privacy Protection</a></li>
-                    <li><a href="/cookies">Cookie Policies</a></li>
-                    <li><a href="/documents">Trade Licenses</a></li>
+                    @if(!empty($__footerMenuItems))
+                        @foreach($__footerMenuItems as $fItem)
+                            <li>
+                                <a href="{{ $fItem['url'] ?? '#' }}" @if(($fItem['target'] ?? '_self') === '_blank') target="_blank" rel="noopener noreferrer" @endif>
+                                    {{ $fItem['label'] ?? 'Link' }}
+                                </a>
+                            </li>
+                        @endforeach
+                    @else
+                        <li><a href="/terms-and-conditions">Terms of Service</a></li>
+                        <li><a href="/privacy-policy">Privacy Protection</a></li>
+                        <li><a href="/cookies">Cookie Policies</a></li>
+                        <li><a href="/documents">Trade Licenses</a></li>
+                    @endif
                 </ul>
 
                 <!-- Subtle Trust Element -->

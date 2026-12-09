@@ -61,14 +61,21 @@ const INITIAL_FILTERS = {
     page: 1,
 };
 
-export const UsersManagementModule = () => {
+export const UsersManagementModule = ({ initialUserId = null }) => {
     const { user: currentAdmin } = useAuth();
     const isReadOnlySupport = ['support', 'support-team', 'editorial', 'editorial-team'].includes(
         String(currentAdmin?.role || '').toLowerCase().replace(/\s+/g, '-')
     );
 
-    const [activeUserId, setActiveUserId] = useState(null);
+    const [activeUserId, setActiveUserId] = useState(initialUserId || null);
     const [activeUserTab, setActiveUserTab] = useState('overview');
+
+    useEffect(() => {
+        if (initialUserId) {
+            setActiveUserId(initialUserId);
+            setActiveUserTab('overview');
+        }
+    }, [initialUserId]);
 
     const [users, setUsers] = useState([]);
     const [summary, setSummary] = useState({

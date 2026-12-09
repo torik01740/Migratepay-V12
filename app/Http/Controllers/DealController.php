@@ -225,26 +225,35 @@ class DealController extends Controller
     }
 
     /**
-     * Report an issue in a deal.
+     * Report an issue / file a formal dispute with optional evidence files.
      */
     public function reportIssue(Request $request, int $id): JsonResponse
     {
         $validated = $request->validate([
-            'reason'      => 'required|string|max:255',
-            'description' => 'nullable|string|max:2000',
+            'reason'        => 'required|string|max:255',
+            'category'      => 'nullable|string|max:100',
+            'priority'      => 'nullable|in:low,normal,high,urgent',
+            'description'   => 'nullable|string|max:2000',
+            'attachments'   => 'nullable|array|max:5',
+            'attachments.*' => 'file|mimes:jpg,jpeg,png,webp,pdf,doc,docx,zip|max:10240',
         ]);
 
-        $report = $this->dealService->reportIssue($id, Auth::user(), $validated);
+        $report = $this->dealService->reportIssue(
+            $id,
+            Auth::user(),
+            $validated,
+            $request->file('attachments', [])
+        );
 
         return response()->json([
             'success' => true,
-            'message' => 'Issue reported successfully.',
+            'message' => 'Dispute filed successfully.',
             'report'  => $report,
         ], 201);
     }
 
     /**
-     * Get reports for a deal.
+     * Get disputes / reports for a deal.
      */
     public function getReports(int $id): JsonResponse
     {
@@ -253,6 +262,31 @@ class DealController extends Controller
             'success' => true,
             'reports' => $reports,
         ]);
+    }
+
+    /**
+     * Buyer or Seller replies to an active deal dispute with optional evidence files.
+     */
+    public function replyDispute(Request $request, int $id, int $reportId): JsonResponse
+    {
+        $validated = $request->validate([
+            'message'       => 'required|string|min:1|max:3000',
+            'attachments'   => 'nullable|array|max:5',
+            'attachments.*' => 'file|mimes:jpg,jpeg,png,webp,pdf,doc,docx,zip|max:10240',
+        ]);
+
+        $msg = $this->dealService->replyUserDispute(
+            $id,
+            $reportId,
+            Auth::user(),
+            $validated['message'],
+            $request->file('attachments', [])
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => $msg,
+        ], 201);
     }
 
     /**

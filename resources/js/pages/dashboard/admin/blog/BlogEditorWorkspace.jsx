@@ -25,6 +25,8 @@ import {
     SendIcon,
     PlusIcon,
     CloseIcon,
+    ImageIcon,
+    UploadIcon,
 } from '../../../../components/common/Icons';
 
 function slugify(str) {
@@ -37,6 +39,17 @@ function slugify(str) {
         .replace(/^-|-$/g, '');
 }
 
+/**
+ * Normalize manual slug keystrokes without stripping trailing hyphens mid-typing.
+ */
+function normalizeSlugTyping(str) {
+    return String(str || '')
+        .toLowerCase()
+        .replace(/\s+/g, '-')
+        .replace(/[^a-z0-9-]/g, '')
+        .replace(/-{2,}/g, '-');
+}
+
 function toYouTubeOrVimeoEmbed(rawUrl) {
     const url = String(rawUrl || '').trim();
     if (!url) return null;
@@ -47,17 +60,32 @@ function toYouTubeOrVimeoEmbed(rawUrl) {
     return null;
 }
 
-const MediaPickerModal = ({ isOpen, onClose, onSelect }) => {
+const MediaPickerModal = ({ isOpen, target = 'featured', initialTab = 'vault', onClose, onSelect }) => {
+    const isImageOnly = target === 'featured' || target === 'og';
+    const [activeTab, setActiveTab] = useState(initialTab);
+    const [categoryFilter, setCategoryFilter] = useState('all');
     const [items, setItems] = useState([]);
     const [loading, setLoading] = useState(false);
     const [search, setSearch] = useState('');
     const [uploading, setUploading] = useState(false);
+    const [dragOver, setDragOver] = useState(false);
+    const [altText, setAltText] = useState('');
     const fileRef = useRef(null);
 
-    const loadImages = useCallback(async () => {
+    useEffect(() => {
+        if (isOpen) {
+            setActiveTab(initialTab || 'vault');
+            setCategoryFilter(isImageOnly ? 'image' : 'all');
+            setDragOver(false);
+            setAltText('');
+        }
+    }, [isOpen, initialTab, isImageOnly]);
+
+    const loadMedia = useCallback(async () => {
         setLoading(true);
         try {
-            const res = await adminApi.getMedia({ category: 'image', search, per_page: 24 });
+            const cat = isImageOnly ? 'image' : categoryFilter;
+            const res = await adminApi.getMedia({ category: cat, search, per_page: 24 });
             if (res?.success) {
                 setItems(res.media || []);
             }
@@ -66,28 +94,46 @@ const MediaPickerModal = ({ isOpen, onClose, onSelect }) => {
         } finally {
             setLoading(false);
         }
-    }, [search]);
+    }, [search, categoryFilter, isImageOnly]);
 
     useEffect(() => {
-        if (isOpen) loadImages();
-    }, [isOpen, loadImages]);
+        if (isOpen && activeTab === 'vault') {
+            loadMedia();
+        }
+    }, [isOpen, activeTab, loadMedia]);
 
-    const handleQuickUpload = async (e) => {
-        const file = e.target.files?.[0];
+    const uploadMediaFile = async (file) => {
         if (!file) return;
+        if (isImageOnly && (!file.type || !file.type.startsWith('image/'))) {
+            toaster.create({
+                title: 'Image Required',
+                description: 'Please choose an image file (PNG, JPG, WEBP, GIF, SVG).',
+                type: 'warning',
+            });
+            return;
+        }
         setUploading(true);
         try {
             const fd = new FormData();
             fd.append('file', file);
+            if (altText.trim()) {
+                fd.append('alt_text', altText.trim());
+            }
             const res = await adminApi.uploadMedia(fd);
-            if (res?.success && res.media) {
-                onSelect(res.media);
+            const uploadedItem = res?.media || res?.items?.[0];
+            if (res?.success && uploadedItem) {
+                toaster.create({
+                    title: 'Uploaded to Media Vault',
+                    description: `${uploadedItem.display_name || file.name} is ready and inserted.`,
+                    type: 'success',
+                });
+                onSelect(uploadedItem);
                 onClose();
             }
         } catch (err) {
             toaster.create({
                 title: 'Upload Failed',
-                description: err.response?.data?.message || 'Could not upload image.',
+                description: err.response?.data?.message || 'Could not upload file to Media Vault.',
                 type: 'error',
             });
         } finally {
@@ -96,14 +142,35 @@ const MediaPickerModal = ({ isOpen, onClose, onSelect }) => {
         }
     };
 
+    const handleFileInputChange = async (e) => {
+        const file = e.target.files?.[0];
+        await uploadMediaFile(file);
+    };
+
+    const handleModalDrop = async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setDragOver(false);
+        const file = e.dataTransfer?.files?.[0];
+        await uploadMediaFile(file);
+    };
+
     if (!isOpen) return null;
+
+    const targetSubtitle =
+        target === 'inline'
+            ? 'Select existing media or upload a new file to insert into your article.'
+            : target === 'og'
+              ? 'Choose or upload an Open Graph image for social sharing.'
+              : 'Choose existing media or upload a new featured image.';
 
     return (
         <Flex
             position="fixed"
             inset={0}
-            bg="rgba(16, 24, 40, 0.55)"
-            zIndex={1200}
+            bg="rgba(16, 24, 40, 0.58)"
+            backdropFilter="blur(2px)"
+            zIndex={1250}
             align="center"
             justify="center"
             p={4}
@@ -113,88 +180,283 @@ const MediaPickerModal = ({ isOpen, onClose, onSelect }) => {
                 bg="white"
                 borderRadius="2xl"
                 w="100%"
-                maxW="760px"
-                maxH="85vh"
+                maxW="820px"
+                maxH="86vh"
                 display="flex"
                 flexDirection="column"
                 overflow="hidden"
                 boxShadow="0 24px 60px rgba(16, 24, 40, 0.25)"
                 onClick={(e) => e.stopPropagation()}
             >
-                <Flex px={5} py={4} borderBottomWidth="1px" borderColor="#E5EAF2" justify="space-between" align="center">
-                    <Text fontSize="md" fontWeight="800" color="#101828">
-                        Select Image from Media Vault
-                    </Text>
-                    <HStack gap={2}>
-                        <input type="file" accept="image/*" ref={fileRef} style={{ display: 'none' }} onChange={handleQuickUpload} />
-                        <Button
-                            size="xs"
-                            bg="#155EEF"
-                            color="white"
-                            borderRadius="lg"
-                            px={3}
-                            loading={uploading}
-                            onClick={() => fileRef.current?.click()}
-                        >
-                            + Upload Image
-                        </Button>
-                        <Button size="xs" variant="ghost" onClick={onClose}>
-                            <CloseIcon size={16} />
-                        </Button>
+                {/* Header */}
+                <Flex px={5} py={4} borderBottomWidth="1px" borderColor="#E5EAF2" justify="space-between" align="center" gap={3}>
+                    <HStack gap={3}>
+                        <Flex w="36px" h="36px" borderRadius="xl" bg="#EFF6FF" color="#155EEF" align="center" justify="center" flexShrink={0}>
+                            <ImageIcon size={18} />
+                        </Flex>
+                        <Box>
+                            <Text fontSize="md" fontWeight="800" color="#101828">
+                                Media Vault
+                            </Text>
+                            <Text fontSize="xs" color="#667085">
+                                {targetSubtitle}
+                            </Text>
+                        </Box>
                     </HStack>
+                    <Button size="xs" variant="ghost" borderRadius="lg" onClick={onClose} aria-label="Close Media Vault">
+                        <CloseIcon size={16} />
+                    </Button>
                 </Flex>
 
-                <Box px={5} py={3} borderBottomWidth="1px" borderColor="#F2F4F7">
-                    <Input
+                {/* Two Tabs: Existing Media vs Upload Media */}
+                <Flex px={5} pt={3} gap={2} borderBottomWidth="1px" borderColor="#E5EAF2" bg="#F8FAFC">
+                    <Button
+                        type="button"
                         size="sm"
-                        borderRadius="xl"
-                        placeholder="Search uploaded images..."
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                    />
-                </Box>
+                        variant="ghost"
+                        borderRadius="0"
+                        borderTopRadius="lg"
+                        px={4}
+                        py={2}
+                        h="38px"
+                        fontSize="xs"
+                        fontWeight="800"
+                        bg={activeTab === 'vault' ? 'white' : 'transparent'}
+                        color={activeTab === 'vault' ? '#155EEF' : '#475467'}
+                        borderWidth={activeTab === 'vault' ? '1px' : '0px'}
+                        borderBottomWidth="0"
+                        borderColor="#E5EAF2"
+                        mb="-1px"
+                        onClick={() => setActiveTab('vault')}
+                    >
+                        <HStack gap={1.5}>
+                            <ImageIcon size={14} />
+                            <span>Existing Media</span>
+                        </HStack>
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        borderRadius="0"
+                        borderTopRadius="lg"
+                        px={4}
+                        py={2}
+                        h="38px"
+                        fontSize="xs"
+                        fontWeight="800"
+                        bg={activeTab === 'upload' ? 'white' : 'transparent'}
+                        color={activeTab === 'upload' ? '#155EEF' : '#475467'}
+                        borderWidth={activeTab === 'upload' ? '1px' : '0px'}
+                        borderBottomWidth="0"
+                        borderColor="#E5EAF2"
+                        mb="-1px"
+                        onClick={() => setActiveTab('upload')}
+                    >
+                        <HStack gap={1.5}>
+                            <UploadIcon size={14} />
+                            <span>Upload New Media</span>
+                        </HStack>
+                    </Button>
+                </Flex>
 
-                <Box p={5} overflowY="auto" flex={1}>
-                    {loading ? (
-                        <Flex py={12} justify="center"><Spinner color="#155EEF" /></Flex>
-                    ) : items.length === 0 ? (
-                        <Flex py={12} direction="column" align="center" textAlign="center">
-                            <Text fontSize="sm" fontWeight="700" color="#344054">No images in Media Vault yet</Text>
-                            <Text fontSize="xs" color="#667085" mt={1}>Upload an image above to insert it cleanly.</Text>
-                        </Flex>
-                    ) : (
-                        <SimpleGrid columns={{ base: 2, sm: 3, md: 4 }} gap={3}>
-                            {items.map((m) => (
-                                <Box
-                                    key={m.id}
-                                    as="button"
-                                    type="button"
-                                    borderRadius="xl"
-                                    borderWidth="1px"
-                                    borderColor="#E5EAF2"
-                                    overflow="hidden"
-                                    textAlign="left"
-                                    bg="#F8FAFC"
-                                    _hover={{ borderColor: '#155EEF', boxShadow: '0 6px 14px rgba(21, 94, 239, 0.14)' }}
-                                    onClick={() => {
-                                        onSelect(m);
-                                        onClose();
-                                    }}
-                                >
-                                    <Box h="96px" bg="#EEF2F6" overflow="hidden">
-                                        <img src={m.url} alt={m.alt_text || m.display_name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                    </Box>
-                                    <Box p={2}>
-                                        <Text fontSize="2xs" fontWeight="700" color="#101828" truncate>
-                                            {m.display_name}
-                                        </Text>
-                                        <Text fontSize="10px" color="#667085">{m.formatted_size}</Text>
-                                    </Box>
+                {activeTab === 'vault' ? (
+                    <>
+                        <Flex px={5} py={3} borderBottomWidth="1px" borderColor="#F2F4F7" gap={2.5} flexWrap="wrap" align="center" justify="space-between">
+                            <Box position="relative" flex="1" minW="200px">
+                                <Box position="absolute" left={3} top="50%" transform="translateY(-50%)" color="#667085">
+                                    <SearchIcon size={14} />
                                 </Box>
-                            ))}
-                        </SimpleGrid>
-                    )}
-                </Box>
+                                <Input
+                                    pl={8}
+                                    size="sm"
+                                    borderRadius="xl"
+                                    placeholder={isImageOnly ? 'Search uploaded images...' : 'Search Media Vault files...'}
+                                    value={search}
+                                    onChange={(e) => setSearch(e.target.value)}
+                                />
+                            </Box>
+                            {!isImageOnly && (
+                                <HStack gap={1} bg="#F8FAFC" p={1} borderRadius="xl" borderWidth="1px" borderColor="#E5EAF2">
+                                    {[
+                                        { id: 'all', label: 'All' },
+                                        { id: 'image', label: 'Images' },
+                                        { id: 'video', label: 'Videos' },
+                                        { id: 'pdf', label: 'PDF' },
+                                    ].map((cat) => (
+                                        <Button
+                                            key={cat.id}
+                                            type="button"
+                                            size="xs"
+                                            h="26px"
+                                            px={2.5}
+                                            borderRadius="lg"
+                                            bg={categoryFilter === cat.id ? '#155EEF' : 'transparent'}
+                                            color={categoryFilter === cat.id ? 'white' : '#475467'}
+                                            fontWeight="700"
+                                            onClick={() => setCategoryFilter(cat.id)}
+                                        >
+                                            {cat.label}
+                                        </Button>
+                                    ))}
+                                </HStack>
+                            )}
+                        </Flex>
+
+                        <Box p={5} overflowY="auto" flex={1}>
+                            {loading ? (
+                                <Flex py={12} justify="center"><Spinner color="#155EEF" /></Flex>
+                            ) : items.length === 0 ? (
+                                <Flex py={12} direction="column" align="center" textAlign="center">
+                                    <Flex w="48px" h="48px" borderRadius="xl" bg="#EFF6FF" color="#155EEF" align="center" justify="center" mb={3}>
+                                        <ImageIcon size={22} />
+                                    </Flex>
+                                    <Text fontSize="sm" fontWeight="700" color="#344054">No matching media found</Text>
+                                    <Text fontSize="xs" color="#667085" mt={1} mb={3}>Upload a new file directly using the Upload New Media tab.</Text>
+                                    <Button size="xs" bg="#155EEF" color="white" borderRadius="lg" px={3.5} onClick={() => setActiveTab('upload')}>
+                                        Go to Upload New Media
+                                    </Button>
+                                </Flex>
+                            ) : (
+                                <SimpleGrid columns={{ base: 2, sm: 3, md: 4 }} gap={3}>
+                                    {items.map((m) => {
+                                        const isImg = m.category === 'image' || String(m.mime_type || '').startsWith('image/');
+                                        return (
+                                            <Box
+                                                key={m.id}
+                                                as="button"
+                                                type="button"
+                                                borderRadius="xl"
+                                                borderWidth="1px"
+                                                borderColor="#E5EAF2"
+                                                overflow="hidden"
+                                                textAlign="left"
+                                                bg="#F8FAFC"
+                                                cursor="pointer"
+                                                transition="all 0.14s ease"
+                                                _hover={{ borderColor: '#155EEF', boxShadow: '0 6px 14px rgba(21, 94, 239, 0.14)' }}
+                                                onClick={() => {
+                                                    onSelect(m);
+                                                    onClose();
+                                                }}
+                                            >
+                                                <Box h="104px" bg="#EEF2F6" overflow="hidden" position="relative" display="flex" alignItems="center" justifyContent="center">
+                                                    {isImg ? (
+                                                        <img src={m.url} alt={m.alt_text || m.display_name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                                    ) : (
+                                                        <VStack gap={1} color="#475467">
+                                                            <FileIcon size={26} />
+                                                            <Badge bg="#EFF6FF" color="#155EEF" fontSize="9px" fontWeight="800" px={2} borderRadius="full">
+                                                                {m.extension || m.category || 'FILE'}
+                                                            </Badge>
+                                                        </VStack>
+                                                    )}
+                                                </Box>
+                                                <Box p={2}>
+                                                    <Text fontSize="2xs" fontWeight="700" color="#101828" truncate>
+                                                        {m.display_name}
+                                                    </Text>
+                                                    <Text fontSize="10px" color="#667085">{m.formatted_size}</Text>
+                                                </Box>
+                                            </Box>
+                                        );
+                                    })}
+                                </SimpleGrid>
+                            )}
+                        </Box>
+                    </>
+                ) : (
+                    <Box p={6} overflowY="auto" flex={1}>
+                        <input
+                            type="file"
+                            accept={isImageOnly ? 'image/*' : 'image/*,video/mp4,video/webm,audio/*,.pdf,.doc,.docx,.txt'}
+                            ref={fileRef}
+                            style={{ display: 'none' }}
+                            onChange={handleFileInputChange}
+                        />
+                        <Flex
+                            direction="column"
+                            align="center"
+                            justify="center"
+                            textAlign="center"
+                            minH="250px"
+                            p={6}
+                            borderRadius="2xl"
+                            borderWidth="2px"
+                            borderStyle="dashed"
+                            borderColor={dragOver ? '#155EEF' : '#CBD5E1'}
+                            bg={dragOver ? '#EFF6FF' : '#F8FAFC'}
+                            cursor={uploading ? 'wait' : 'pointer'}
+                            transition="all 0.15s ease"
+                            onDragOver={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setDragOver(true);
+                            }}
+                            onDragLeave={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setDragOver(false);
+                            }}
+                            onDrop={handleModalDrop}
+                            onClick={() => !uploading && fileRef.current?.click()}
+                        >
+                            <Flex
+                                w="56px"
+                                h="56px"
+                                borderRadius="2xl"
+                                bg={dragOver ? '#155EEF' : '#EFF6FF'}
+                                color={dragOver ? 'white' : '#155EEF'}
+                                align="center"
+                                justify="center"
+                                mb={3}
+                            >
+                                {uploading ? <Spinner size="sm" /> : <UploadIcon size={24} />}
+                            </Flex>
+                            <Text fontSize="sm" fontWeight="800" color="#101828">
+                                {uploading
+                                    ? 'Uploading to Media Vault...'
+                                    : dragOver
+                                      ? 'Drop your file here to upload'
+                                      : 'Drag & drop media file here'}
+                            </Text>
+                            <Text fontSize="xs" color="#667085" mt={1} maxW="420px">
+                                {isImageOnly
+                                    ? 'Supports PNG, JPG, WEBP, GIF, and SVG. Uploaded images are stored permanently in Media Vault and inserted automatically.'
+                                    : 'Supports Images, Videos (MP4/WebM), Audio, and PDF/Documents. Uploaded files are stored in Media Vault and inserted at your cursor.'}
+                            </Text>
+                            <Button
+                                type="button"
+                                size="sm"
+                                mt={4}
+                                bg="#155EEF"
+                                color="white"
+                                borderRadius="xl"
+                                px={4}
+                                loading={uploading}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    fileRef.current?.click();
+                                }}
+                            >
+                                Browse &amp; Upload File
+                            </Button>
+                        </Flex>
+
+                        <Box mt={4}>
+                            <Text fontSize="xs" fontWeight="700" color="#344054" mb={1.5}>
+                                Alt Text / Label (Optional)
+                            </Text>
+                            <Input
+                                size="sm"
+                                borderRadius="xl"
+                                placeholder="Describe image for accessibility & Media Vault search..."
+                                value={altText}
+                                onChange={(e) => setAltText(e.target.value)}
+                            />
+                        </Box>
+                    </Box>
+                )}
             </Box>
         </Flex>
     );
@@ -228,7 +490,10 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
         scheduled_at: initialPost?.scheduled_at ? String(initialPost.scheduled_at).slice(0, 16) : '',
     });
 
-    const [slugCustomized, setSlugCustomized] = useState(Boolean(initialPost?.slug));
+    const [slugCustomized, setSlugCustomized] = useState(() => {
+        if (!initialPost?.slug) return false;
+        return initialPost.slug !== slugify(initialPost.title || '');
+    });
     const [tagInput, setTagInput] = useState('');
     const [customCategory, setCustomCategory] = useState('');
     const [featuredDragOver, setFeaturedDragOver] = useState(false);
@@ -238,6 +503,11 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
     const [htmlSourceMode, setHtmlSourceMode] = useState(false);
     const [previewOpen, setPreviewOpen] = useState(false);
     const [mediaPickerTarget, setMediaPickerTarget] = useState(null); // 'featured' | 'og' | 'inline' | null
+    const [mediaPickerTab, setMediaPickerTab] = useState('vault'); // 'vault' | 'upload'
+    const openMediaPicker = (target, tab = 'vault') => {
+        setMediaPickerTab(tab);
+        setMediaPickerTarget(target);
+    };
     const [activeToolModal, setActiveToolModal] = useState(null); // 'link' | 'video' | 'table' | null
     const [toolInput, setToolInput] = useState({ url: '', label: '', rows: '3', cols: '3' });
     const [textColor, setTextColor] = useState('#101828');
@@ -415,8 +685,33 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
             updateField('content', `${form.content}\n${html}`);
             return;
         }
-        restoreSelection();
-        document.execCommand('insertHTML', false, html);
+        const editorEl = editorRef.current;
+        if (!editorEl) return;
+
+        editorEl.focus();
+        const sel = window.getSelection();
+        if (sel) {
+            if (savedSelectionRef.current && editorEl.contains(savedSelectionRef.current.startContainer)) {
+                sel.removeAllRanges();
+                sel.addRange(savedSelectionRef.current);
+            } else {
+                const fallbackRange = document.createRange();
+                fallbackRange.selectNodeContents(editorEl);
+                fallbackRange.collapse(false);
+                sel.removeAllRanges();
+                sel.addRange(fallbackRange);
+            }
+        }
+
+        const inserted = document.execCommand('insertHTML', false, html);
+        if (!inserted && sel && sel.rangeCount > 0) {
+            const range = sel.getRangeAt(0);
+            range.deleteContents();
+            const fragment = range.createContextualFragment(html);
+            range.insertNode(fragment);
+            range.collapse(false);
+        }
+        captureSelection();
         syncFromEditorDom();
     };
 
@@ -479,11 +774,27 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
         } else if (mediaPickerTarget === 'og') {
             updateField('og_image', media.url);
         } else if (mediaPickerTarget === 'inline') {
-            const alt = media.alt_text || media.display_name || 'Article illustration';
-            const captionHtml = media.caption ? `<figcaption style="font-size:12px;color:#667085;margin-top:6px;text-align:center;">${media.caption}</figcaption>` : '';
-            insertHtmlAtCursor(
-                `<figure style="margin:16px 0;"><img src="${media.url}" alt="${alt}" style="max-width:100%;height:auto;border-radius:12px;display:block;margin:0 auto;" />${captionHtml}</figure><p></p>`
-            );
+            const alt = media.alt_text || media.display_name || 'Article media';
+            const mime = String(media.mime_type || '').toLowerCase();
+            if (media.category === 'video' || mime.startsWith('video/')) {
+                insertHtmlAtCursor(
+                    `<figure style="margin:16px 0;"><video controls style="max-width:100%;border-radius:12px;display:block;margin:0 auto;"><source src="${media.url}" type="${media.mime_type || 'video/mp4'}" /></video></figure><p></p>`
+                );
+            } else if (media.category === 'audio' || mime.startsWith('audio/')) {
+                insertHtmlAtCursor(
+                    `<figure style="margin:16px 0;"><audio controls src="${media.url}" style="width:100%;"></audio></figure><p></p>`
+                );
+            } else if (media.category === 'image' || mime.startsWith('image/')) {
+                const captionHtml = media.caption ? `<figcaption style="font-size:12px;color:#667085;margin-top:6px;text-align:center;">${media.caption}</figcaption>` : '';
+                insertHtmlAtCursor(
+                    `<figure style="margin:16px 0;"><img src="${media.url}" alt="${alt}" style="max-width:100%;height:auto;border-radius:12px;display:block;margin:0 auto;" />${captionHtml}</figure><p></p>`
+                );
+            } else {
+                const sizeLabel = media.formatted_size ? ` (${media.extension || 'FILE'} • ${media.formatted_size})` : '';
+                insertHtmlAtCursor(
+                    `<p style="margin:12px 0;"><a href="${media.url}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:8px;padding:8px 14px;background:#EFF6FF;color:#155EEF;border:1px solid #BFDBFE;border-radius:10px;font-weight:700;text-decoration:none;">📎 ${media.display_name || 'Download Attachment'}${sizeLabel}</a></p><p></p>`
+                );
+            }
         }
     };
 
@@ -634,8 +945,9 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
                             borderColor="#D0D5DD"
                             fontWeight="700"
                             onClick={() => setPreviewOpen(true)}
+                            title="Instant preview article (works in Draft, Pending Review, Scheduled & Published)"
                         >
-                            Preview
+                            Instant Preview
                         </Button>
                         <Button
                             size="sm"
@@ -671,7 +983,25 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
                         </Box>
 
                         <Box>
-                            <Text fontSize="xs" fontWeight="700" color="#344054" mb={1}>Slug / URL</Text>
+                            <Flex justify="space-between" align="center" mb={1}>
+                                <HStack gap={2}>
+                                    <Text fontSize="xs" fontWeight="700" color="#344054">Slug / URL</Text>
+                                    <Badge
+                                        fontSize="10px"
+                                        borderRadius="full"
+                                        px={2}
+                                        py="1px"
+                                        bg={slugCustomized ? '#FFFAEB' : '#EFF6FF'}
+                                        color={slugCustomized ? '#B54708' : '#155EEF'}
+                                        fontWeight="700"
+                                    >
+                                        {slugCustomized ? 'Manual Slug' : 'Auto from Title'}
+                                    </Badge>
+                                </HStack>
+                                <Text fontSize="11px" color="#667085" fontFamily="monospace" truncate maxW="380px">
+                                    /blog/{form.slug || slugify(form.title) || 'post-url-slug'}
+                                </Text>
+                            </Flex>
                             <HStack gap={1.5}>
                                 <Input
                                     size="sm"
@@ -680,11 +1010,39 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
                                     fontSize="xs"
                                     value={form.slug}
                                     onChange={(e) => {
-                                        setSlugCustomized(true);
-                                        updateField('slug', slugify(e.target.value));
+                                        const typed = normalizeSlugTyping(e.target.value);
+                                        if (typed === '') {
+                                            setSlugCustomized(false);
+                                            updateField('slug', '');
+                                        } else {
+                                            setSlugCustomized(true);
+                                            updateField('slug', typed);
+                                        }
                                     }}
-                                    placeholder="post-url-slug"
+                                    onBlur={() => {
+                                        if (form.slug) {
+                                            updateField('slug', slugify(form.slug));
+                                        }
+                                    }}
+                                    placeholder={slugify(form.title) || 'post-url-slug'}
                                 />
+                                {slugCustomized && (
+                                    <Button
+                                        size="xs"
+                                        variant="outline"
+                                        borderRadius="lg"
+                                        color="#155EEF"
+                                        borderColor="#BFDBFE"
+                                        bg="#EFF6FF"
+                                        onClick={() => {
+                                            setSlugCustomized(false);
+                                            updateField('slug', slugify(form.title));
+                                        }}
+                                        title="Re-sync URL slug automatically from Title"
+                                    >
+                                        Auto
+                                    </Button>
+                                )}
                                 <Button size="xs" variant="outline" borderRadius="lg" onClick={handleCopySlugUrl} title="Copy public article URL">
                                     Copy
                                 </Button>
@@ -790,7 +1148,26 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
                         <HStack gap={0.5} bg="white" px={1} py={0.5} borderRadius="lg" borderWidth="1px" borderColor="#E5EAF2">
                             <ToolbarBtn label="🔗" title="Insert / Edit Hyperlink" onClick={() => { captureSelection(); setToolInput({ url: '', label: '', rows: '3', cols: '3' }); setActiveToolModal('link'); }} />
                             <ToolbarBtn label="Unlink" title="Remove Link" onClick={() => execCmd('unlink')} />
-                            <ToolbarBtn label="🖼" title="Insert Image from Media Vault" onClick={() => { captureSelection(); setMediaPickerTarget('inline'); }} />
+                            <Button
+                                type="button"
+                                size="xs"
+                                variant="ghost"
+                                h="26px"
+                                px={2}
+                                borderRadius="md"
+                                bg="#EFF6FF"
+                                color="#155EEF"
+                                fontSize="xs"
+                                fontWeight="700"
+                                _hover={{ bg: '#DBEAFE' }}
+                                title="Add Media from Media Vault or Upload New"
+                                onClick={() => { captureSelection(); openMediaPicker('inline', 'vault'); }}
+                            >
+                                <HStack gap={1}>
+                                    <ImageIcon size={13} />
+                                    <span>Add Media</span>
+                                </HStack>
+                            </Button>
                             <ToolbarBtn label="▶" title="Embed Video" onClick={() => { captureSelection(); setToolInput({ url: '', label: '', rows: '3', cols: '3' }); setActiveToolModal('video'); }} />
                             <ToolbarBtn label="⊞" title="Insert Table" onClick={() => { captureSelection(); setToolInput({ url: '', label: '', rows: '3', cols: '3' }); setActiveToolModal('table'); }} />
                             <ToolbarBtn label="—" title="Divider" onClick={() => execCmd('insertHorizontalRule')} />
@@ -907,6 +1284,7 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
                                     >
                                         <option value="published">Publish Immediately</option>
                                         <option value="draft">Draft</option>
+                                        <option value="pending_review">Pending Review</option>
                                         <option value="scheduled">Schedule Publication</option>
                                         <option value="archived">Archived</option>
                                     </Box>
@@ -1055,7 +1433,12 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
                                 position="relative"
                             >
                                 {form.featured_image ? (
-                                    <Box position="relative">
+                                    <Box
+                                        position="relative"
+                                        cursor="pointer"
+                                        title="Click to select or upload featured image in Media Vault"
+                                        onClick={() => openMediaPicker('featured', 'vault')}
+                                    >
                                         <img
                                             src={form.featured_image}
                                             alt={form.featured_image_alt || form.title}
@@ -1078,22 +1461,22 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
                                         px={3}
                                         textAlign="center"
                                         cursor="pointer"
-                                        onClick={() => uploadFeaturedRef.current?.click()}
+                                        onClick={() => openMediaPicker('featured', 'vault')}
                                     >
                                         <Text fontSize="xs" fontWeight="700" color={featuredDragOver ? '#155EEF' : '#475467'}>
                                             {featuredDragOver ? 'Drop image here to upload' : 'Drag & drop featured image here'}
                                         </Text>
                                         <Text fontSize="2xs" color="#667085" mt={0.5}>
-                                            or click to browse files
+                                            or click to open Media Vault &amp; upload
                                         </Text>
                                     </Flex>
                                 )}
                             </Box>
                             <HStack gap={1.5} flexWrap="wrap" mb={3}>
-                                <Button size="xs" bg="#EFF6FF" color="#155EEF" borderRadius="lg" onClick={() => setMediaPickerTarget('featured')}>
+                                <Button size="xs" bg="#EFF6FF" color="#155EEF" borderRadius="lg" onClick={() => openMediaPicker('featured', 'vault')}>
                                     Media Vault
                                 </Button>
-                                <Button size="xs" variant="outline" borderRadius="lg" onClick={() => uploadFeaturedRef.current?.click()}>
+                                <Button size="xs" variant="outline" borderRadius="lg" onClick={() => openMediaPicker('featured', 'upload')}>
                                     {form.featured_image ? 'Replace Image' : 'Upload New'}
                                 </Button>
                                 {form.featured_image && (
@@ -1271,7 +1654,7 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
                                             value={form.og_image}
                                             onChange={(e) => updateField('og_image', e.target.value)}
                                         />
-                                        <Button size="xs" bg="#EFF6FF" color="#155EEF" onClick={() => setMediaPickerTarget('og')}>
+                                        <Button size="xs" bg="#EFF6FF" color="#155EEF" onClick={() => openMediaPicker('og', 'vault')}>
                                             Vault
                                         </Button>
                                     </HStack>
@@ -1285,6 +1668,8 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
             {/* Media Vault Picker Modal */}
             <MediaPickerModal
                 isOpen={Boolean(mediaPickerTarget)}
+                target={mediaPickerTarget || 'featured'}
+                initialTab={mediaPickerTab}
                 onClose={() => setMediaPickerTarget(null)}
                 onSelect={handleMediaSelected}
             />
@@ -1311,11 +1696,47 @@ export const BlogEditorWorkspace = ({ initialPost = null, categories = [], onBac
                         p={{ base: 5, md: 8 }}
                         onClick={(e) => e.stopPropagation()}
                     >
-                        <Flex justify="space-between" align="center" mb={5} pb={3} borderBottomWidth="1px" borderColor="#E5EAF2">
-                            <Badge bg="#EFF6FF" color="#155EEF" borderRadius="full" px={3} py={1} fontSize="xs" fontWeight="700">
-                                Frontend Article Preview • {form.category}
-                            </Badge>
-                            <Button size="xs" variant="outline" onClick={() => setPreviewOpen(false)}>Close Preview</Button>
+                        <Flex justify="space-between" align="center" mb={5} pb={3} borderBottomWidth="1px" borderColor="#E5EAF2" gap={2} flexWrap="wrap">
+                            <HStack gap={2} flexWrap="wrap">
+                                <Badge bg="#EFF6FF" color="#155EEF" borderRadius="full" px={3} py={1} fontSize="xs" fontWeight="700">
+                                    Instant Preview • {form.category || 'General'}
+                                </Badge>
+                                <Badge
+                                    bg={form.status === 'published' ? '#ECFDF3' : form.status === 'pending_review' ? '#EEF2FF' : '#FFFAEB'}
+                                    color={form.status === 'published' ? '#067647' : form.status === 'pending_review' ? '#3730A3' : '#B54708'}
+                                    borderRadius="full"
+                                    px={2.5}
+                                    py={1}
+                                    fontSize="2xs"
+                                    fontWeight="800"
+                                    textTransform="uppercase"
+                                >
+                                    {String(form.status || 'draft').replace('_', ' ')}
+                                </Badge>
+                            </HStack>
+                            <HStack gap={2}>
+                                <Button
+                                    size="xs"
+                                    bg="#155EEF"
+                                    color="white"
+                                    borderRadius="lg"
+                                    onClick={async () => {
+                                        let currentSlug = form.slug || slugify(form.title);
+                                        if (!postIdRef.current || saveState === 'unsaved') {
+                                            const saved = await savePost(form.status || 'draft');
+                                            if (!saved?.slug) return;
+                                            currentSlug = saved.slug;
+                                        }
+                                        const url = form.status === 'published'
+                                            ? `/blog/${currentSlug}`
+                                            : `/blog/${currentSlug}?preview=1`;
+                                        window.open(url, '_blank', 'noopener,noreferrer');
+                                    }}
+                                >
+                                    Open Live Page Preview ↗
+                                </Button>
+                                <Button size="xs" variant="outline" onClick={() => setPreviewOpen(false)}>Close Preview</Button>
+                            </HStack>
                         </Flex>
 
                         <Text as="h1" fontSize={{ base: '2xl', md: '3xl' }} fontWeight="900" color="#101828" lineHeight="1.2">
